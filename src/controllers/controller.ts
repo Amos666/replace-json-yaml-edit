@@ -15,7 +15,7 @@ import {
 } from '../core/index.ts';
 import type { FileScope, Instruction } from '../core/types.ts';
 import type {
-  BatchOp, HostToWebview, ReviewAction, ReviewPayload, WebviewToHost,
+  BatchOp, FlatItem, HostToWebview, ReviewAction, ReviewPayload, TreeNode, WebviewToHost,
 } from '../shared/protocol.ts';
 import { applyChanges, restoreSnapshot } from './apply.ts';
 import type { SnapshotEntry } from './apply.ts';
@@ -31,6 +31,7 @@ import {
 } from './state.ts';
 import { DISPLAY_NAME } from './types.ts';
 import type { HostState, TextCacheEntry } from './types.ts';
+import type { SelectionState } from '../core/types.ts';
 
 let insSeq = 0;
 function genInsId(): string {
@@ -72,6 +73,8 @@ export class PanelController {
   /** 首屏懒加载：用户首次设定过滤/范围后自动扫描一次，代替已删除的「扫描文件」按钮。 */
   private autoScanDone = false;
   private autoScanTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 0.2.7 U0：侧栏 TreeView 的刷新回调（由扩展入口注入；薄壳，非后端能力）。 */
+  private treeRefresh: (() => void) | undefined;
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
@@ -121,6 +124,78 @@ export class PanelController {
 
   private postTree(): void {
     this.post({ type: 'tree', payload: toTreePayload(this.state) });
+    this.treeRefresh?.();
+  }
+
+  /** 0.2.7 P1 F3/F4：保存勾选快照（可撤销通知用）。 */
+  private snapshotSelection(): SelectionState {
+    const s = this.state.selection;
+    return {
+      baseInclude: s.baseInclude.slice(),
+      baseExclude: s.baseExclude.slice(),
+      treeFilter: { ...s.treeFilter, include: s.treeFilter.include.slice(), exclude: s.treeFilter.exclude.slice() },
+      overrides: { add: new Set(s.overrides.add), remove: new Set(s.overrides.remove) },
+    };
+  }
+  /** 0.2.7 P1 F3/F4：清空勾选并弹「已清空 N 个…」通知，可撤销还原。 */
+  private clearSelectionWithUndo(what: string): void {
+    const before = this.snapshotSelection();
+    const selBefore = this.state.selection;
+    const count = this.state.flat.filter((f) => f.checked).length;
+    selBefore.overrides.add.clear();
+    selBefore.overrides.remove.clear();
+    this.state.equivalentGlob = buildEquivalentGlob(this.state);
+    this.scheduleRecompute();
+    void vscode.window.showInformationMessage(
+      `${DISPLAY_NAME}：${what}，已清空 ${count} 个文件的勾选。`,
+      '撤销',
+    ).then((choice) => {
+      if (choice !== '撤销') return;
+      this.state.selection.baseInclude = before.baseInclude;
+      this.state.selection.baseExclude = before.baseExclude;
+      this.state.selection.treeFilter = before.treeFilter;
+      this.state.selection.overrides = before.overrides;
+      this.state.equivalentGlob = buildEquivalentGlob(this.state);
+      this.scheduleRecompute();
+    });
+  }
+
+  /* ── 0.2.7 U0：侧栏 TreeView 公共 API（复用既有 state / 消息语义，不新增后端能力） ── */
+
+  /** 由扩展入口注入侧栏刷新回调。 */
+  setTreeRefresh(cb: () => void): void { this.treeRefresh = cb; }
+
+  /** 侧栏读取当前树节点（现成 state.tree，不再另建数据源）。 */
+  getSidebarNodes(): TreeNode[] { return this.state.tree; }
+  getSidebarFlat(): FlatItem[] { return this.state.flat; }
+  getScopeRoot(): string | null { return this.state.scopeRoot; }
+
+  /** 侧栏勾选文件 → 复用既有 onSelect 语义。 */
+  sidebarSelect(uri: string, checked: boolean): void { this.onSelect(uri, checked); }
+  /** 侧栏勾选文件夹 → 用当前可见 flat 计算后代 URI，复用 onSelectFolder。 */
+  sidebarSelectFolder(dirPath: string, checked: boolean): void {
+    const uris = this.state.flat
+      .filter((f) => f.path.indexOf(dirPath + '/') === 0)
+      .map((f) => f.uri);
+    this.onSelectFolder(checked, uris);
+  }
+  /** 侧栏根目录操作 → 复用既有根目录 handler。 */
+  sidebarChooseRoot(): Promise<void> {
+    this.clearSelectionWithUndo('已切换根目录');
+    return this.onPickDirectory();
+  }
+  sidebarResetRoot(): void {
+    this.clearSelectionWithUndo('已恢复工作区根目录');
+    this.onResetScopeRoot();
+  }
+  /** 0.2.7 P1 F4：清空全部勾选（侧栏/批量条共用），可撤销。 */
+  sidebarClearAll(): void { this.clearSelectionWithUndo('已清空全部勾选'); }
+  sidebarRefresh(): Promise<void> {
+    return this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+  }
+  /** 侧栏点文件 → 让 Webview 切换右侧 Diff / 或打开文件（加消息，不改语义）。 */
+  sidebarFocusFile(uri: string): void {
+    this.post({ type: 'focusDiff', payload: { uri } });
   }
 
   /** 0.2.5：每次重算/扫描后主动下发最新 diff，前端 S.diffs 始终跟随宿主 state。 */

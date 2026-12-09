@@ -55,6 +55,10 @@ export interface Instruction {
   valueExpr?: string;
   /** 0.2.6：条件（全部满足才应用该指令）。一期仅结构化 JSON/YAML 支持。 */
   when?: WhenCond[];
+  /** 0.2.7 P3 F13：yq 子集脚本（仅一条指令携带；engine 展开为多条普通指令）。 */
+  yqScript?: string;
+  /** 0.2.7 P1 F1：严格变更策略（不存在/已存在则报错跳过）；缺省=宽松=现状行为。 */
+  strict?: boolean;
   scope?: 'all' | 'first';
   createPath?: boolean; // set 时父路径不存在是否创建（默认 false）
 
@@ -63,6 +67,8 @@ export interface Instruction {
   pattern?: string; // JS RegExp 源文本
   flags?: string; // 'g' | 'i' | 'gi' | 'm' …（无 g 时仅首个命中）
   replacement?: string; // 支持 $1..$9、$&、$`、$'
+  /** 0.2.7 P1 F6：UI 字面量模式标记（pattern 已是转义后的字面量 regex，core 不感知此字段）。 */
+  literal?: boolean;
   lineRange?: { from?: number; to?: number }; // P1：行地址限定（1-based，可省略一端）
 }
 

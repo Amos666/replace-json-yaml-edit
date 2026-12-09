@@ -5,6 +5,7 @@ import { planYaml } from './yamlAdapter.ts';
 import { planText } from './textAdapter.ts';
 import { detectConflicts, mergePatches } from './merge.ts';
 import { resolveInstructions, usesExprFeatures } from './expression.ts';
+import { parseYqSubset } from './yqExpr.ts';
 import * as jsonc from 'jsonc-parser';
 import { parseAllDocuments } from 'yaml';
 
@@ -35,9 +36,19 @@ export function planFile(
   instructions: Instruction[],
   opts: PlanOptions = {},
 ): FileChangePlan {
-  const jsonIns = instructions.filter(i => i.engine === 'structured' && i.format === 'json');
-  const yamlIns = instructions.filter(i => i.engine === 'structured' && i.format === 'yaml');
-  const textIns = instructions.filter(i => i.engine === 'text');
+  // 0.2.7 P3 F13：把 yq 子集脚本指令展开为普通指令（纯 core，UI 只送文本）
+  const expanded: Instruction[] = [];
+  const yqErrors: string[] = [];
+  for (const ins of instructions) {
+    if (ins.yqScript && ins.engine === 'structured') {
+      const r = parseYqSubset(ins.yqScript);
+      expanded.push(...r.instructions);
+      yqErrors.push(...r.errors);
+    } else expanded.push(ins);
+  }
+  const jsonIns = expanded.filter(i => i.engine === 'structured' && i.format === 'json');
+  const yamlIns = expanded.filter(i => i.engine === 'structured' && i.format === 'yaml');
+  const textIns = expanded.filter(i => i.engine === 'text');
   const format: FileChangePlan['format'] = textIns.length
     ? 'text'
     : jsonIns.length
@@ -45,14 +56,14 @@ export function planFile(
       : 'yaml';
 
   const patches: MinimalPatch[] = [];
-  const parseErrors: string[] = [];
+  const parseErrors: string[] = [...yqErrors];
 
   // 0.2.6 需求2一期：仅结构化指令支持派生值/条件。先把文档解析成 JS 值，
   // 再解析每条指令的 when / valueExpr；条件不满足或表达式错误 → 跳过该指令并记账。
   let effJsonIns = jsonIns;
   let effYamlIns = yamlIns;
   if ((jsonIns.length || yamlIns.length) &&
-      instructions.some(i => i.engine === 'structured' && usesExprFeatures(i))) {
+      expanded.some(i => i.engine === 'structured' && usesExprFeatures(i))) {
     if (jsonIns.length) {
       const r = resolveInstructions(jsonIns, docValueFor(text, 'json'));
       effJsonIns = r.instructions;

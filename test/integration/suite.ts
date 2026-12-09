@@ -77,7 +77,7 @@ function mixedInstructions(): Instruction[] {
   ];
 }
 
-test('扩展激活并注册全部命令（仅编辑器面板，无侧边栏入口）', async () => {
+test('扩展激活并注册全部命令（编辑器面板 + 0.2.7 原生侧栏 TreeView）', async () => {
   const ext = extension();
   await ext.activate();
   const registered = await vscode.commands.getCommands(true);
@@ -86,10 +86,20 @@ test('扩展激活并注册全部命令（仅编辑器面板，无侧边栏入�
     'structedit.useCursorPath', 'structedit.useSelectionAsPattern',
     'structedit.applyFile', 'structedit.showReport', 'structedit.selectAllMatches',
     'structedit.sequentialReview', 'structedit.undoLast',
+    // 0.2.7 U0：侧栏命令
+    'structedit.setRoot', 'structedit.resetRoot', 'structedit.refreshTree',
+    'structedit.folderSelect', 'structedit.folderDeselect',
+    'structedit.treeOpenFile', 'structedit.treeCopyPath',
   ]) {
     assert.ok(registered.includes(id), `command not registered: ${id}`);
   }
-  assert.ok(!registered.includes('structedit.openSidebar'), '侧边栏入口已被移除，不应注册');
+  // 0.2.7：侧栏已恢复，viewsContainers/views 已在 package.json 声明
+  const pkg = JSON.parse(require('node:fs').readFileSync(
+    require('node:path').join(ext.extensionUri.fsPath, 'package.json'), 'utf8'));
+  assert.ok(pkg.contributes.viewsContainers?.activitybar?.some((v: any) => v.id === 'structedit'),
+    '应声明活动栏图标容器');
+  assert.ok(pkg.contributes.views?.structedit?.some((v: any) => v.id === 'structeditFiles'),
+    '应声明侧栏 TreeView');
 });
 
 test('Webview 资源随包分发；首开异步扫描项目根目录一次', async () => {
@@ -136,7 +146,7 @@ test('有启用指令时 findFiles 按 fileScope 收窄且遵守 maxFiles', asyn
   });
 });
 
-test('不注册侧边栏图标：主/备快捷键启动编辑器面板', async () => {
+test('0.2.7 恢复侧栏图标；主/备快捷键仍启动编辑器面板', async () => {
   const ext = extension();
   const pkgUri = vscode.Uri.joinPath(ext.extensionUri, 'package.json');
   const pkg = JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(pkgUri))) as {
@@ -148,9 +158,9 @@ test('不注册侧边栏图标：主/备快捷键启动编辑器面板', async (
       configuration?: { properties?: Record<string, unknown> };
     };
   };
-  assert.equal(pkg.contributes?.viewsContainers, undefined, '不应声明 activitybar 容器');
-  assert.equal(pkg.contributes?.views, undefined, '不应声明侧边栏 webview views');
-  assert.equal(pkg.contributes?.menus?.['view/title'], undefined, '不应有 view/title 菜单');
+  assert.ok(pkg.contributes?.viewsContainers, '应声明 activitybar 容器');
+  assert.ok(pkg.contributes?.views, '应声明侧栏 TreeView');
+  assert.ok(pkg.contributes?.menus?.['view/title'], '应有 view/title 菜单');
   const kbs = pkg.contributes?.keybindings ?? [];
   assert.equal(kbs.length, 3, `快捷键应为主键 + 备用键 + 一键回退，实际 ${kbs.length} 个`);
   assert.equal(kbs[0].command, 'structedit.openPanel');

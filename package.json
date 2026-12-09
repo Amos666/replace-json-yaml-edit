@@ -2,7 +2,7 @@
   "name": "replace-json-yaml-edit",
   "displayName": "Batch Replace for JSON & YAML",
   "description": "Batch replace values across JSON, YAML and any text files by path or regex - preview every diff in a visual panel, apply to hundreds of files with one undo.",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "publisher": "ghemail",
   "license": "MIT",
   "repository": {
@@ -52,7 +52,15 @@
     "onCommand:structedit.showReport",
     "onCommand:structedit.selectAllMatches",
     "onCommand:structedit.sequentialReview",
-    "onCommand:structedit.undoLast"
+    "onCommand:structedit.undoLast",
+    "onCommand:structedit.setRoot",
+    "onCommand:structedit.resetRoot",
+    "onCommand:structedit.refreshTree",
+    "onCommand:structedit.folderSelect",
+    "onCommand:structedit.folderDeselect",
+    "onCommand:structedit.treeOpenFile",
+    "onCommand:structedit.treeCopyPath",
+    "onCommand:structedit.clearAll"
   ],
   "contributes": {
     "commands": [
@@ -87,6 +95,38 @@
       {
         "command": "structedit.undoLast",
         "title": "Batch Replace for JSON & YAML: 一键回退上次批量修改"
+      },
+      {
+        "command": "structedit.setRoot",
+        "title": "Batch Replace: Choose Root Folder"
+      },
+      {
+        "command": "structedit.resetRoot",
+        "title": "Batch Replace: Use Workspace Root"
+      },
+      {
+        "command": "structedit.refreshTree",
+        "title": "Batch Replace: Refresh File Tree"
+      },
+      {
+        "command": "structedit.folderSelect",
+        "title": "Select this Folder"
+      },
+      {
+        "command": "structedit.folderDeselect",
+        "title": "Deselect this Folder"
+      },
+      {
+        "command": "structedit.treeOpenFile",
+        "title": "Open File"
+      },
+      {
+        "command": "structedit.treeCopyPath",
+        "title": "Copy Relative Path"
+      },
+      {
+        "command": "structedit.clearAll",
+        "title": "Batch Replace: Clear Selection"
       }
     ],
     "menus": {
@@ -102,6 +142,50 @@
         {
           "command": "structedit.useSelectionAsPattern",
           "group": "batchReplace@3"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "structedit.setRoot",
+          "when": "view == structeditFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "structedit.resetRoot",
+          "when": "view == structeditFiles",
+          "group": "navigation@2"
+        },
+        {
+          "command": "structedit.refreshTree",
+          "when": "view == structeditFiles",
+          "group": "navigation@3"
+        },
+        {
+          "command": "structedit.clearAll",
+          "when": "view == structeditFiles",
+          "group": "navigation@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "structedit.folderSelect",
+          "when": "view == structeditFiles && viewItem == folder",
+          "group": "inline@1"
+        },
+        {
+          "command": "structedit.folderDeselect",
+          "when": "view == structeditFiles && viewItem == folder",
+          "group": "inline@2"
+        },
+        {
+          "command": "structedit.treeOpenFile",
+          "when": "view == structeditFiles && viewItem == file",
+          "group": "inline@1"
+        },
+        {
+          "command": "structedit.treeCopyPath",
+          "when": "view == structeditFiles",
+          "group": "inline@3"
         }
       ]
     },
@@ -140,8 +224,16 @@
         },
         "batchReplace.defaultExclude": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["**/node_modules/**", "**/.git/**", "**/dist/**", "**/out/**", "**/.vscode-test/**"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/node_modules/**",
+            "**/.git/**",
+            "**/dist/**",
+            "**/out/**",
+            "**/.vscode-test/**"
+          ],
           "description": "Glob patterns excluded from the workspace file scan."
         },
         "batchReplace.maxFiles": {
@@ -152,6 +244,24 @@
           "description": "Maximum number of files pulled into the file tree. Lower this if opening the panel is slow on a very large workspace; use the filter box to narrow the range instead."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "structedit",
+          "title": "Batch Replace",
+          "icon": "resources/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "structedit": [
+        {
+          "id": "structeditFiles",
+          "name": "Files to Modify",
+          "contextualTitle": "Batch Replace"
+        }
+      ]
     }
   },
   "scripts": {

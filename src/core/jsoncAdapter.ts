@@ -287,6 +287,11 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
       continue;
     }
     if (ins.scope === 'first') paths = paths.slice(0, 1);
+    // 0.2.7 P1 F1：严格 set/delete 目标不存在（路径未展开）→ 报错跳过
+    if (ins.strict && (ins.kind === 'set' || ins.kind === 'delete') && paths.length === 0) {
+      parseErrors.push(`指令 ${ins.id} 严格${ins.kind === 'set' ? '修改' : '删除'}：路径 ${ins.path} 不存在（已跳过）`);
+      continue;
+    }
 
     for (const segs of paths) {
       // 0.2.1：insert/set 的路径不能穿过标量（string/number/boolean/null），
@@ -298,6 +303,17 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
       const node = jsonc.findNodeAtLocation(root, segs);
       const oldType = nodeType(node);
       const oldValue = node ? text.slice(node.offset, node.offset + node.length) : undefined;
+      // 0.2.7 P1 F1：严格策略 —— set/delete 目标不存在、insert 目标已存在 → 报错跳过。
+      if (ins.strict) {
+        if (ins.kind === 'insert' && node !== undefined) {
+          parseErrors.push(`指令 ${ins.id} 严格新增：路径 ${ins.path} 已存在（已跳过，改宽松策略可覆盖）`);
+          continue;
+        }
+        if ((ins.kind === 'set' || ins.kind === 'delete') && node === undefined) {
+          parseErrors.push(`指令 ${ins.id} 严格${ins.kind === 'set' ? '修改' : '删除'}：路径 ${ins.path} 不存在（已跳过）`);
+          continue;
+        }
+      }
 
       let value: unknown;
       let literal: string | null = null;

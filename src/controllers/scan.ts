@@ -368,7 +368,10 @@ export function diffLines(before: string[], after: string[]): DiffLine[] {
 export function makeFileDiff(rec: FileRecord, text: string): FileDiff {
   const before = text.split('\n');
   const after = applyPatches(text, rec.patches).split('\n');
-  return { uri: rec.uri, path: rec.relPath, lines: diffLines(before, after) };
+  return {
+    uri: rec.uri, path: rec.relPath, lines: diffLines(before, after),
+    ...(rec.parseErrors.length || rec.conflictIds.length ? { failed: true } : {}),
+  };
 }
 
 /** 轻量：仅筛选条件变化 → 重算命中高亮并重建树/扁平，不重新读盘、不重新 findFiles。 */

@@ -85,11 +85,14 @@
     // 瞬态（不持久化）
     scopeEditId: null,
     diffTextMode: false,
+    diffOnlyFailed: false, // 0.2.7 P2 F9：仅看失败
+    diffIgnoreWs: false,   // 0.2.7 P2 F10：忽略空白
     focusPath: null,
     globExpanded: false,              // 等效 glob 面板纯 UI 折叠态（不影响 globMode/customSelection 语义）
     step: 1,                          // 三步向导：① 选择文件 ② 编辑值 ③ 预览并应用（不持久化）
     moreOpen: false,                  // 第①步「更多」高级选项折叠态
     previewUri: '',                   // 双击预览弹框当前文件
+    insSubMode: 'form',               // 0.2.7 P3：结构化二级模式 form/expr
     exprEditId: '',                   // 0.2.6 当前展开「表达式/条件」高级区的指令 id
     pvView: 'text',                    // 0.2.6 预览弹框视图：text=源码 / structure=节点路径树
     pvNodes: [],                      // 0.2.6 预览弹框的节点路径清单
@@ -685,9 +688,15 @@
       '<label class="ins-enable" title="启用/禁用该指令（不删除）"><input type="checkbox" data-ins-field="enabled" ' + (ins.enabled ? 'checked' : '') + ' aria-label="启用该指令"></label>' +
       '<select class="ins-op" data-ins-field="' + opField + '" aria-label="操作类型">' +
       ops.map(function (o) { return '<option value="' + o[0] + '"' + (opVal === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-      '</select>' + scopeCtrl +
-      '<input class="ins-text ins-path" type="text" data-ins-field="' + (structured ? 'path' : 'pattern') + '" value="' + esc(ins[structured ? 'path' : 'pattern'] || '') + '" placeholder="' + (structured ? '路径 $.a.b[0].c' : '模式（JS 正则源文本）') + '" aria-label="' + (structured ? '结构化路径' : '匹配模式') + '">' +
+      '</select>' +
+      (!structured ? '<button type="button" class="btn btn-sec btn-sm ins-literal-btn" data-action="toggle-literal" data-id="' + esc(ins.id) + '" aria-pressed="' + (!!ins.literal) + '" title="字面量模式：查找串自动转义为正则，不做转义/元字符匹配">' + (ins.literal ? '字面量✓' : '字面量') + '</button>' : '') +
+      scopeCtrl +
+      '<input class="ins-text ins-path" type="text" data-ins-field="' + (structured ? 'path' : 'pattern') + '" value="' + esc(ins[structured ? 'path' : 'pattern'] || '') + '" placeholder="' + (structured ? '路径 $.a.b[0].c' : (ins.literal ? '查找（字面量，自动转义）' : '模式（JS 正则源文本）')) + '" aria-label="' + (structured ? '结构化路径' : (ins.literal ? '查找字面量' : '匹配模式')) + '">' +
       valInput + typeOrFlags +
+      (structured && hasValue ? '<select class="ins-strict" data-ins-field="strict" aria-label="变更策略" title="宽松：目标状态不符时跳过；严格：目标状态不符时报错并记录">' +
+        '<option value=""' + (!ins.strict ? ' selected' : '') + '>宽松</option>' +
+        '<option value="1"' + (ins.strict ? ' selected' : '') + '>严格</option>' +
+        '</select>' : '') +
       (structured ? '<button type="button" class="icon-btn ins-adv" data-action="toggle-ins-adv" data-id="' + esc(ins.id) + '" aria-expanded="' + (S.exprEditId === ins.id) + '" aria-label="表达式与条件（高级）" title="派生值表达式 / 条件判断">' + ic('symbol-function') + (ins.valueExpr || (ins.when && ins.when.length) ? ' *' : '') + '</button>' : '') +
       '<button type="button" class="icon-btn ins-del" data-action="del-ins" data-id="' + esc(ins.id) + '" aria-label="删除该指令" title="删除指令">' + ic('trash') + '</button>' +
       '</div>' +
@@ -754,16 +763,41 @@
     const total = S.instructions.length;
     const mixed = S.instructions.some(function (i) { return i.engine === 'structured'; }) &&
       S.instructions.some(function (i) { return i.engine === 'text'; });
+    const subSeg = eng === 'structured'
+      ? '<div class="seg" role="group" aria-label="结构化二级模式">' +
+        '<button type="button" class="seg-btn" data-action="ins-submode" data-mode="form" aria-pressed="' + (S.insSubMode === 'form') + '">表单</button>' +
+        '<button type="button" class="seg-btn" data-action="ins-submode" data-mode="expr" aria-pressed="' + (S.insSubMode === 'expr') + '">表达式</button>' +
+        '</div>'
+      : '';
     let html = '<div class="ins-toolbar">' +
       '<span class="ins-count">共 ' + total + ' 条指令' + (mixed ? '（双引擎混用）' : '') + '</span>' +
+      subSeg +
       '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' 添加' + (eng === 'structured' ? '结构化' : '文本') + '指令</button>' +
       '</div>';
-    if (!list.length) {
+    if (eng === 'structured' && S.insSubMode === 'expr') {
+      // 0.2.7 P3 F13：yq 子集表达式编辑区（实验性）
+      const yqIns = S.instructions.find(function (i) { return i.yqScript !== undefined; });
+      html += '<div class="yq-editor">' +
+        '<div class="field-label">修改表达式（yq v4 子集 · 实验性）</div>' +
+        '<textarea class="yq-textarea" data-ins-field="yqScript" spellcheck="false" rows="6" placeholder="# 每行一条，例如：\n.service.timeout = 45\ndel(.service.legacyMode)\n# 一期支持 .a.b = v / del(.a.b) / .a.b += v">' +
+        esc(yqIns ? yqIns.yqScript : '') + '</textarea>' +
+        '<div class="adv-hint">' + ic('info') + ' 一期支持 .a.b = v、del(.a.b)、.a.b += v；复杂语法（select/if/env/递归）暂不支持。读取的是扫描时原值。</div>' +
+        '</div>';
+    } else if (!list.length) {
       html += emptyState('edit', '暂无指令，点「添加」配置批量修改。', '添加第一条指令', 'add-ins');
     } else {
       html += '<div class="ins-list">' + list.map(renderInsRow).join('') + '</div>';
     }
     if (S.errors.length) html += errBox(S.errors[S.errors.length - 1].message);
+    // 0.2.7 P1 F5：模式级警示条（位置固定在编辑区下方）
+    const hasInsert = list.some(function (i) { return (i.kind || '') === 'insert'; });
+    if (eng === 'structured') {
+      html += '<div class="ins-warn' + (hasInsert ? ' is-danger' : '') + '">' + ic('warning') +
+        ' 注意：结构化「新增」对已存在的键会覆盖（当修改处理）；需要严格区分新增/修改时，把该指令的「变更策略」设为严格。</div>';
+    } else {
+      html += '<div class="ins-warn is-danger">' + ic('warning') +
+        ' 文本模式不解析结构，可能破坏缩进、注释与引号风格；应用前请确认逐行差异。</div>';
+    }
     html += '<div class="ins-stats" id="ins-stats">' + renderInsStatsHtml() + '</div>';
     body.innerHTML = html;
     applyDisabled();
@@ -1267,34 +1301,69 @@
         return '  ' + t;
       }).join('\n') + '</pre>';
     }
-    return lines.map(function (l) {
+    const shown = S.diffIgnoreWs
+      ? lines.filter(function (l) { return l.kind !== 'ctx' || l.text.trim() !== ''; })
+      : lines;
+    // F7：相邻 del/add 对做公共前后缀，只高亮真正变化的 token。
+    const wordHi = new Map();
+    for (let i = 0; i + 1 < shown.length; i += 1) {
+      const a = shown[i], b = shown[i + 1];
+      if (a.kind === 'remove' && b.kind === 'add') {
+        const x = a.text, y = b.text;
+        let p = 0; while (p < x.length && p < y.length && x[p] === y[p]) p += 1;
+        let sf = 0; while (sf < x.length - p && sf < y.length - p && x[x.length - 1 - sf] === y[y.length - 1 - sf]) sf += 1;
+        wordHi.set(i, [p, x.length - sf]);
+        wordHi.set(i + 1, [p, y.length - sf]);
+      }
+    }
+    return shown.map(function (l, idx) {
       const oldNo = l.oldNo == null ? '' : l.oldNo;
       const newNo = l.newNo == null ? '' : l.newNo;
       const sign = l.kind === 'remove' ? '−' : (l.kind === 'add' ? '+' : ' ');
       const aria = l.kind === 'remove' ? ('删除第 ' + oldNo + ' 行：' + l.text)
         : (l.kind === 'add' ? ('新增第 ' + newNo + ' 行：' + l.text) : ('上下文第 ' + oldNo + ' 行：' + l.text));
+      let textHtml = esc(l.text);
+      const hi = wordHi.get(idx);
+      if (hi && hi[1] > hi[0]) {
+        textHtml = esc(l.text.slice(0, hi[0])) + '<mark class="word-hi">' + esc(l.text.slice(hi[0], hi[1])) + '</mark>' + esc(l.text.slice(hi[1]));
+      }
       return '<div class="diff-line ' + (l.kind === 'remove' ? 'del' : (l.kind === 'add' ? 'add' : 'ctx')) + '" role="listitem" aria-label="' + esc(aria) + '">' +
         '<span class="gutter" aria-hidden="true"><span>' + esc(oldNo) + '</span><span>' + esc(newNo) + '</span></span>' +
         '<span class="sign" aria-hidden="true">' + sign + '</span>' +
-        '<span class="text">' + esc(l.text) + '</span></div>';
+        '<span class="text">' + textHtml + '</span></div>';
     }).join('');
   }
   function diffPaneHtml() {
     if (!S.diffs.length) {
+      const hint = S.flat && S.flat.length && !S.flat.some(function (f) { return f.checked; })
+        ? '尚未选择文件。请在左侧侧栏勾选要修改的文件。'
+        : (!S.instructions.length ? '尚无命令。请在上方写一条修改指令。' : '尚无 Diff。检查命令是否命中文件，或点击「重新预览」。');
       return '<div class="diff-pane"><div class="diff-head"><span class="diff-title">Diff 预览</span></div>' +
-        emptyState('diff-multiple', '尚无 Diff。点击「预览全部 Diff」查看逐条变更。', '预览全部 Diff', 'preview-all') + '</div>';
+        emptyState('diff-multiple', hint, '重新预览', 'preview-all') + '</div>';
     }
-    const cur = S.diffs.find(function (d) { return d.uri === S.activeDiff; }) || S.diffs[0];
+    // F9：仅看失败
+    const list = S.diffOnlyFailed ? S.diffs.filter(function (d) { return d.failed; }) : S.diffs;
+    if (!list.length) {
+      return '<div class="diff-pane"><div class="diff-head"><span class="diff-title">Diff 预览</span></div>' +
+        emptyState('diff-multiple', '没有失败文件。', '显示全部', 'diff-toggle-failed') + '</div>';
+    }
+    const cur = list.find(function (d) { return d.uri === S.activeDiff; }) || list[0];
     S.activeDiff = cur.uri;
-    const opts = S.diffs.map(function (d) {
+    const idx = list.indexOf(cur);
+    const opts = list.map(function (d) {
       return '<option value="' + esc(d.uri) + '"' + (d.uri === cur.uri ? ' selected' : '') + '>' + esc(d.path) + '</option>';
     }).join('');
     const warn = S.counts.warnings > 0
       ? '<div class="diff-warn">' + ic('warning') + ' 存在 ' + S.counts.warnings + ' 处警示，请逐条核对后再应用</div>' : '';
+    const failedBtn = '<button type="button" class="btn btn-sec btn-sm" data-action="diff-toggle-failed" aria-pressed="' + S.diffOnlyFailed + '" title="只看有失败/冲突的文件">' + (S.diffOnlyFailed ? '显示全部' : '仅看失败') + '</button>';
+    const wsBtn = '<button type="button" class="btn btn-sec btn-sm" data-action="diff-toggle-ws" aria-pressed="' + S.diffIgnoreWs + '" title="忽略空白上下文行">' + (S.diffIgnoreWs ? '显示空白' : '忽略空白') + '</button>';
+    const nav = '<button type="button" class="icon-btn" data-action="diff-prev" aria-label="上一个文件" title="上一个文件"' + (idx <= 0 ? ' aria-disabled="true"' : '') + '>' + ic('arrow-left') + '</button>' +
+      '<button type="button" class="icon-btn" data-action="diff-next" aria-label="下一个文件" title="下一个文件"' + (idx >= list.length - 1 ? ' aria-disabled="true"' : '') + '>' + ic('arrow-right') + '</button>';
     return '<div class="diff-pane"><div class="diff-head">' +
       '<span class="diff-title">' + esc(cur.path) + '</span>' +
       '<select class="diff-file-select" id="diff-file-select" aria-label="选择查看的文件 Diff">' + opts + '</select>' +
-      '<button type="button" class="btn btn-sec btn-sm" data-action="diff-mode" aria-pressed="' + S.diffTextMode + '" title="切换读屏可读的 −old / +new 文本模式">' + ic('notebook') + ' ' + (S.diffTextMode ? '表格模式' : '文本模式') + '</button>' +
+      nav + failedBtn + wsBtn +
+      '<button type="button" class="btn btn-sec btn-sm" data-action="diff-mode" aria-pressed="' + S.diffTextMode + '" title="切换统一/文本视图">' + ic('notebook') + ' ' + (S.diffTextMode ? '表格视图' : '文本视图') + '</button>' +
       '<button type="button" class="icon-btn" data-action="open-file" data-uri="' + esc(cur.uri) + '" aria-label="在编辑器中查看 ' + esc(cur.path) + '" title="在编辑器中查看">' + ic('go-to-file') + '</button>' +
       '</div>' + warn +
       '<div class="diff-scroll" role="list" aria-label="' + esc(cur.path) + ' 的逐行 diff">' + renderDiffLines(cur.lines || []) + '</div></div>';
@@ -1429,6 +1498,18 @@
   /* ── 概览 / 错误条 / 审阅 / 底栏 ───────────────────────── */
   function renderOverview() {
     const c = S.counts;
+    // 0.2.7 P0 U2/U8：范围摘要（根目录 · 已选 N/M · 格式分布），计数来自同一份 S 状态。
+    const sumEl = el('ov-summary');
+    if (sumEl) {
+      const flat = Array.isArray(S.flat) ? S.flat : [];
+      const selected = flat.filter(function (f) { return f.checked; });
+      const yaml = selected.filter(function (f) { return /ya?ml$/i.test(f.ext || ''); }).length;
+      const json = selected.filter(function (f) { return /jsonc?$/i.test(f.ext || ''); }).length;
+      const root = S.scopeRoot ? S.scopeRoot.split(/[\/]/).filter(Boolean).pop() : (S.workspaceName || '工作区');
+      sumEl.innerHTML = ic('folder') + ' <b>' + esc(root || '工作区') + '</b>' +
+        ' · 已选 <b>' + selected.length + '</b>/' + flat.length + ' 个文件' +
+        (selected.length ? ' · ' + yaml + ' YAML / ' + json + ' JSON' : '');
+    }
     const stats = [
       { k: 'changes', label: '变更', v: c.changes, ico: 'edit' },
       { k: 'files', label: '文件', v: c.files, ico: 'file' },
@@ -1525,16 +1606,24 @@
   function gotoStep(st) {
     flushPending(); // 换步前先把未落定的编辑发给宿主，避免下一步拿到过期结果
     S.step = (st >= 1 && st <= 3) ? st : 1;
+    const single = document.body.classList.contains('single-page');
     renderWizard(); applyStep(); renderBottomBar(); renderResults(); applyDisabled();
+    if (single) {
+      // 单页：步骤条已隐藏，仅滚动到目标 section；diff 由宿主 postDiffs 自动刷新。
+      const target = { 1: 'sec-scope', 2: 'sec-instructions', 3: 'sec-results' }[S.step];
+      const n = target ? el(target) : null;
+      if (n && n.scrollIntoView) n.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     announce('已进入第 ' + S.step + ' 步：' + STEPS[S.step - 1].label);
-    // 第③步提速：有变更但还没 Diff 时自动预览一次（仅换步触发，不循环；手动按钮保留）。
-    // flushPending 已在上方执行，宿主 previewAll 前还会 flushRecompute，消息顺序安全。
-    // 0.2.5：每次进入第③步都拉取最新 Diff（条件变化/第二轮后 S.diffs 可能过期）。
     if (S.step === 3 && S.phase !== 'applying' && S.phase !== 'scanning') {
       post({ type: 'previewAll' });
     }
   }
   function applyStep() {
+    // 0.2.7 P0：单页模式下所有 section 同时显示，不再按 step 隐藏。
+    // 保留 wizard-hidden class 仅作兼容（CSS 在 single-page 下覆盖为 display:block）。
+    if (document.body.classList.contains('single-page')) return;
     const shown = { 1: 'sec-scope', 2: 'sec-instructions', 3: 'sec-results' }[S.step] || 'sec-scope';
     ['sec-instructions', 'sec-scope', 'sec-results'].forEach(function (id) {
       const n = el(id); if (n) n.classList.toggle('wizard-hidden', shown !== id);
@@ -1542,6 +1631,24 @@
   }
 
   /* ── 0.1.2 双击文件预览 ─────────────────────────────────── */
+  /** 0.2.7 P3 F16：设置浮层（只读，展示宿主配置项与修改位置）。 */
+  function showSettings() {
+    const body = el('settings-body');
+    if (body) {
+      body.innerHTML = '<div class="settings-note">以下配置在 VS Code 的 <code>settings.json</code> 中修改（搜索 <code>batchReplace.</code>）：</div>' +
+        '<ul class="settings-list">' +
+        '<li><b>batchReplace.maxFiles</b> — 文件树最多拉取多少个文件（默认 5000）</li>' +
+        '<li><b>batchReplace.maxFileSizeMB</b> — 单文件大小上限（默认 5 MB）</li>' +
+        '<li><b>batchReplace.maxMatchesPerFile</b> — 单文件每指令最多命中数（默认 2000）</li>' +
+        '<li><b>batchReplace.defaultExclude</b> — 默认排除的 glob</li>' +
+        '<li><b>batchReplace.enableAltShortcut</b> — 启用备用快捷键 Ctrl+Alt+Shift+B</li>' +
+        '</ul>' +
+        '<div class="settings-note">表达式集默认导出到工作区的 <code>.batchedit/</code> 目录；写入前会校验文件哈希，误改可用「一键回退」整体还原。</div>';
+    }
+    const m = el('settings-modal'); if (m) m.hidden = false;
+  }
+  function hideSettings() { const m = el('settings-modal'); if (m) m.hidden = true; }
+
   function hidePreview() { const m = el('preview-modal'); if (m) m.hidden = true; }
   /** 0.2.6：渲染预览弹框正文（文本 / 结构节点两视图）。 */
   function renderPreviewBody(p) {
@@ -1629,10 +1736,10 @@
     const disabled = sel === 0 || S.phase === 'applying';
     return '<div class="bb-stats">变更 <span class="bb-n">' + n + '</span> · 文件 <span class="bb-n">' + f + '</span> · 已选 <span class="bb-n">' + sel + '</span></div>' +
       '<div class="bb-actions">' +
-      '<button type="button" class="btn btn-sec" data-action="preview-all">' + ic('preview') + ' 预览全部 Diff</button>' +
+      '<button type="button" class="btn btn-sec" data-action="preview-all">' + ic('preview') + ' 重新预览</button>' +
       '<button type="button" class="btn btn-primary" data-action="apply"' + (disabled ? ' aria-disabled="true"' : '') +
       ' title="' + (disabled ? '请先选择文件范围或等待应用完成' : '点击即保存所选变更（无需确认），误改可一键回退') + '">' +
-      ic('check') + ' 应用 ' + n + ' 处变更 ' + ic('arrow-right') + '</button>' +
+      ic('check') + ' 应用修改（' + f + ' 文件 / ' + n + ' 处）' + ic('arrow-right') + '</button>' +
       '<button type="button" class="btn btn-sec" data-action="undo-last"' + (S.canUndo ? '' : ' aria-disabled="true"') +
       ' title="' + (S.canUndo ? '把上次应用过的 ' + S.undoFiles + ' 个文件整体还原并保存' : '暂无可回退的批量修改') + '">' +
       ic('discard') + ' 一键回退</button>' +
@@ -1651,8 +1758,9 @@
         '<button type="button" class="btn btn-sec" data-action="review" data-ra="end">结束</button></div>';
       return;
     }
-    // 0.1.9 反馈：前两步底栏只显示上一步/下一步引导；「预览/应用/回退」只在第③步出现。
-    bb.innerHTML = S.step === 3 ? bottomBarActionsHtml() : bottomBarNavHtml();
+    // 0.2.7 P0：单页模式动作条常驻（唯一主按钮「应用修改」）；分步模式保留旧逻辑。
+    const single = document.body.classList.contains('single-page');
+    bb.innerHTML = (single || S.step === 3) ? bottomBarActionsHtml() : bottomBarNavHtml();
   }
 
   /* ── 四态：禁用 ─────────────────────────────────────────── */
@@ -1799,6 +1907,12 @@
       case 'tree': onTree(m.payload); break;
       case 'state': onState(m.payload); break;
       case 'preview': onPreview(m.payload); break;
+      // 0.2.7 U0：侧栏点文件 → 切右侧 Diff（纯 UI 导航）
+      case 'focusDiff': {
+        const uri = m.payload && m.payload.uri;
+        if (uri) { S.activeDiff = uri; persist(); renderResults(); }
+        break;
+      }
       case 'review': onReview(m.payload); break;
       case 'report': onReport(m.payload); break;
       case 'error': onError(m.payload); break;
@@ -1910,6 +2024,8 @@
       }
       case 'pick-directory': post({ type: 'pickDirectory' }); break;
       case 'reset-scope-root': post({ type: 'resetScopeRoot' }); break;
+      case 'settings': showSettings(); break;
+      case 'settings-close': hideSettings(); break;
       case 'preview-close': hidePreview(); break;
       case 'preview-open-editor': if (S.previewUri) post({ type: 'openFile', uri: S.previewUri }); break;
       case 'pv-view': {
@@ -1945,6 +2061,26 @@
 
       case 'engine-tab': {
         const eng = t.getAttribute('data-engine');
+        // 0.2.7 P1 F2：模式互斥 —— 切到另一引擎时，若原引擎有指令，确认后清空（避免两套语义叠加）。
+        const other = (eng === 'text') ? 'structured' : 'text';
+        const otherList = S.instructions.filter(function (i) {
+          return other === 'text' ? i.engine === 'text' : (i.engine === 'structured' && !i.valueExpr && !(i.when && i.when.length));
+        });
+        if (otherList.length) {
+          showConfirm('切换修改模式',
+            '<p>当前还有 <strong>' + otherList.length + '</strong> 条' + (other === 'text' ? '文本' : '结构化') +
+            '指令。两种模式语义不同，切换后将清空它们，避免重复修改。</p><p class="sec-note">确认后不可撤销，请确认已保存需要的指令。</p>',
+            function () {
+              S.instructions = S.instructions.filter(function (i) {
+                return other === 'text' ? i.engine !== 'text' : !(i.engine === 'structured' && !i.valueExpr && !(i.when && i.when.length));
+              });
+              commitInstructions(true);
+              S.targetFormat = eng === 'text' ? 'sed' : (S.targetFormat === 'sed' ? 'json' : S.targetFormat);
+              persist(); renderInstructions(); renderWizard(); renderBottomBar();
+              toast('已清空 ' + otherList.length + ' 条另一模式指令');
+            });
+          break;
+        }
         S.targetFormat = eng === 'text' ? 'sed' : (S.targetFormat === 'sed' ? 'json' : S.targetFormat);
         persist(); renderInstructions(); renderScopePreserve(); break;
       }
@@ -1966,6 +2102,21 @@
       case 'toggle-ins-scope': {
         const id = t.getAttribute('data-id');
         S.scopeEditId = S.scopeEditId === id ? null : id; renderInstructions(); break;
+      }
+      case 'ins-submode': {
+        S.insSubMode = t.getAttribute('data-mode') === 'expr' ? 'expr' : 'form';
+        persist(); renderInstructions(); break;
+      }
+      case 'toggle-literal': {
+        const id = t.getAttribute('data-id');
+        const ins = S.instructions.find(function (i) { return i.id === id; }); if (!ins) return;
+        ins.literal = !ins.literal;
+        // 切到字面量：把当前 pattern 当作字面量重新转义；切回 sed：保留原 pattern。
+        if (ins.literal) {
+          const raw = ins.pattern || '';
+          ins.pattern = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+        commitInstructions(true); renderInstructions(); break;
       }
       case 'toggle-ins-adv': {
         const id = t.getAttribute('data-id');
@@ -2174,6 +2325,17 @@
       case 'preview-all': flushPending(); post({ type: 'previewAll' }); break;
       case 'apply': requestApply(); break;
       case 'diff-mode': S.diffTextMode = !S.diffTextMode; renderResults(); break;
+      case 'diff-toggle-failed': S.diffOnlyFailed = !S.diffOnlyFailed; renderResults(); break;
+      case 'diff-toggle-ws': S.diffIgnoreWs = !S.diffIgnoreWs; renderResults(); break;
+      case 'diff-prev':
+      case 'diff-next': {
+        const list = S.diffOnlyFailed ? S.diffs.filter(function (d) { return d.failed; }) : S.diffs;
+        if (!list.length) break;
+        const i = list.findIndex(function (d) { return d.uri === S.activeDiff; });
+        const next = t.getAttribute('data-action') === 'diff-next' ? i + 1 : i - 1;
+        if (next < 0 || next >= list.length) break;
+        S.activeDiff = list[next].uri; persist(); renderResults(); break;
+      }
       case 'jump': {
         const g = t.getAttribute('data-group');
         const target = el('group-' + g);
@@ -2221,11 +2383,28 @@
       return;
     }
     if (t.matches && t.matches('[data-ins-field]')) {
+      const field = t.getAttribute('data-ins-field');
+      if (field === 'yqScript') {
+        let yq = S.instructions.find(function (i) { return i.yqScript !== undefined; });
+        if (!yq) {
+          yq = { id: uid(), enabled: true, engine: 'structured', format: 'yaml',
+            fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'set', path: '', yqScript: '' };
+          S.instructions.push(yq);
+        }
+        yq.yqScript = t.value;
+        commitInstructions();
+        return;
+      }
       const row = t.closest('[data-ins-row]'); if (!row) return;
       const ins = S.instructions.find(function (i) { return i.id === row.getAttribute('data-id'); }); if (!ins) return;
-      const field = t.getAttribute('data-ins-field');
       if (field === 'enabled' || t.type === 'checkbox') return;
-      ins[field] = t.value;
+      if (field === 'strict') {
+        ins.strict = t.value === '1';
+      } else if (field === 'pattern' && ins.literal) {
+        ins.pattern = t.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      } else {
+        ins[field] = t.value;
+      }
       if (field === 'flags') t.classList.toggle('is-invalid', !/^[gim]*$/.test(t.value));
       commitInstructions();
     }
@@ -2260,7 +2439,7 @@
       const row = t.closest('[data-ins-row]'); if (!row) return;
       const ins = S.instructions.find(function (i) { return i.id === row.getAttribute('data-id'); }); if (!ins) return;
       const field = t.getAttribute('data-ins-field');
-      ins[field] = (field === 'enabled') ? t.checked : t.value;
+      ins[field] = (field === 'enabled') ? t.checked : (field === 'strict' ? t.value === '1' : t.value);
       commitInstructions(true);
       renderInstructions();
     }
@@ -2385,6 +2564,12 @@
   document.addEventListener('change', onChange);
   document.addEventListener('focusin', onFocusIn);
   window.addEventListener('keydown', onKeyDown);
+
+  // 0.2.7 P0：单页模式（侧栏 TreeView 为唯一文件选择器，Webview 三段同屏）。
+  // 测试可通过 body[data-step-mode='wizard'] 保留旧三步流程以验证历史行为。
+  if (document.body.getAttribute('data-step-mode') !== 'wizard') {
+    document.body.classList.add('single-page');
+  }
 
   // 首屏：通知宿主已就绪，等待 init 下发全部初始状态
   post({ type: 'ready' });

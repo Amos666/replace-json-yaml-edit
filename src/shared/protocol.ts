@@ -77,6 +77,8 @@ export interface FileDiff {
   uri: string;
   path: string;
   lines: DiffLine[];
+  /** 0.2.7 P2 F9：该文件有解析失败/冲突（供「仅看失败」筛选）。 */
+  failed?: boolean;
 }
 
 /** SelectionState 的可序列化形态（overrides 用数组而非 Set） */
@@ -154,6 +156,8 @@ export type HostToWebview =
   | { type: 'tree'; payload: TreePayload }
   | { type: 'state'; payload: { phase: Phase; counts: Counts; message?: string; scopeRoot?: string | null } }
   | { type: 'preview'; payload: { diffs: FileDiff[] } }
+  /** 0.2.7 U0：侧栏点文件 → Webview 切换右侧 Diff（仅 UI 导航，不改后端语义）。 */
+  | { type: 'focusDiff'; payload: { uri: string } }
   | { type: 'review'; payload: ReviewPayload }
   | { type: 'report'; payload: ReportPayload }
   | { type: 'error'; payload: { message: string; detail?: string } }

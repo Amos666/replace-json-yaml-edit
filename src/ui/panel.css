@@ -1665,3 +1665,47 @@ body.vscode-high-contrast-light .result-head { border: 1px solid var(--c-contras
   .results-right { min-height: 260px; }
   .diff-scroll { max-height: 320px; }
 }
+
+/* ── 0.2.7 P0：单页模式（侧栏 TreeView 为唯一文件选择器） ── */
+/* 所有 section 同时显示，不再按 step 切换 */
+body.single-page .content > .section.wizard-hidden { display: block; }
+/* 隐藏三步步骤条与提示条 */
+body.single-page .wizard, body.single-page .wiz-hint { display: none; }
+/* 隐藏 Webview 内文件树（侧栏已替代），但保留筛选器/批量条 */
+body.single-page .pk-tree { display: none; }
+/* 高级筛选默认展开在显眼位置 */
+body.single-page .pk-more { border: 1px solid var(--c-wborder); border-radius: var(--radius-sm); margin: var(--sp-2) 0; padding: 6px; }
+/* 各 section 紧凑化，单页能一屏看全 */
+body.single-page .content > .section { margin-top: var(--sp-2); }
+body.single-page .content > .section > .sec-head { min-height: 26px; }
+body.single-page .sec-step { display: none; }
+/* 动作条常驻（不再依赖 step===3） */
+body.single-page .bottombar { position: sticky; bottom: 0; z-index: 5; background: var(--c-bg); }
+
+/* 0.2.7 P0 U2：范围摘要 */
+.ov-summary { color: var(--c-muted); font-size: 0.88em; padding: 4px 0; }
+.ov-summary b { color: var(--c-fg); font-weight: 600; }
+.ov-summary .codicon { margin-right: 4px; }
+
+/* 0.2.7 P1 F5：模式级警示条 */
+.ins-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--c-warn); font-size: 0.88em; padding: 6px 8px; margin-top: var(--sp-2); border: 1px solid var(--c-val-warn); border-radius: var(--radius-sm); line-height: 1.4; }
+.ins-warn.is-danger { color: var(--c-error); border-color: var(--c-val-err); }
+.ins-warn .codicon { flex: none; margin-top: 2px; }
+
+/* 0.2.7 P1 F1：变更策略下拉 */
+.ins-strict { width: 62px; flex: none; }
+
+/* 0.2.7 P2：词级高亮 + diff 工具栏 */
+.word-hi { background: var(--c-sel); color: var(--c-sel-fg); border-radius: 2px; padding: 0 1px; font-weight: 600; }
+.diff-head { flex-wrap: wrap; }
+.diff-head .btn { white-space: nowrap; }
+
+/* 0.2.7 P3 F13：yq 表达式编辑区 */
+.yq-editor { margin: var(--sp-2) 0; padding: 8px; border: 1px solid var(--c-wborder); border-radius: var(--radius-sm); }
+.yq-textarea { width: 100%; min-height: 110px; font-family: var(--font-code); font-size: 0.9em; background: var(--c-in-bg); color: var(--c-in-fg); border: 1px solid var(--c-in-border); border-radius: var(--radius-sm); padding: 6px; resize: vertical; }
+
+/* 0.2.7 P3 F16：设置浮层 */
+.settings-modal { max-width: 560px; }
+.settings-note { color: var(--c-muted); font-size: 0.88em; line-height: 1.5; margin-bottom: 8px; }
+.settings-list { margin: 0 0 8px; padding-left: 18px; font-size: 0.9em; line-height: 1.7; }
+.settings-list b { color: var(--c-fg); }

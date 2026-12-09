@@ -215,12 +215,15 @@ export async function importExpressionSet(): Promise<NormalizedSet | undefined> 
 export async function exportExpressionSet(data: unknown): Promise<NormalizedSet | undefined> {
   const normalized = normalizeExpressionSet(data);
   const folder = vscode.workspace.workspaceFolders?.[0];
+  // 0.2.7 P3 F15：默认保存到 .batchedit/（与 minimax 目录约定一致）
+  const setDir = folder ? vscode.Uri.joinPath(folder.uri, '.batchedit') : undefined;
+  if (setDir) { try { await vscode.workspace.fs.createDirectory(setDir); } catch { /* 已存在 */ } }
   const target = await vscode.window.showSaveDialog({
-    defaultUri: folder
-      ? vscode.Uri.joinPath(folder.uri, 'batch-replace.structedit.json')
+    defaultUri: setDir
+      ? vscode.Uri.joinPath(setDir, 'expressions.json')
       : undefined,
     filters: { '表达式集': ['json'] },
-    saveLabel: '导出表达式集',
+    saveLabel: '导出表达式集到 .batchedit/',
   });
   if (!target) return undefined;
   await vscode.workspace.fs.writeFile(target, writeExpressionSet(normalized.set));

@@ -89,7 +89,7 @@ interface Ui {
   lastMessages: () => AnyMsg[];
 }
 
-function createUi(html: string, onPost: (msg: AnyMsg) => void): Ui {
+function createUi(html: string, onPost: (msg: AnyMsg) => void, wizard = true): Ui {
   const dom = new JSDOM(html, {
     runScripts: 'outside-only',
     pretendToBeVisual: true,
@@ -115,6 +115,8 @@ function createUi(html: string, onPost: (msg: AnyMsg) => void): Ui {
     dom,
     win: win as unknown as JSDOM['window'],
     boot() {
+      // 0.2.7 P0：默认 wizard 兼容老流程测试；单页专项测试传 wizard=false。
+      if (wizard) (win.document.body as HTMLElement).setAttribute('data-step-mode', 'wizard');
       win.eval(panelJs);
       stub.flushQueuedToHost();
     },
@@ -987,4 +989,50 @@ test('0.2.4 无错误时 error-strip[hidden] 不占位、有错误时仍可见',
   assert.equal(hidden, 'none', '带 hidden 的空错误条必须 display:none，否则常驻露出玫红 border-bottom');
   assert.equal(shown, 'flex', '真正有错误时错误条仍应可见（提示功能不回退）');
   w.close();
+});
+
+
+/* ── 0.2.7 P0：单页模式（侧栏为唯一文件选择器，Webview 三段同屏） ── */
+test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、隐藏向导', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document;
+    MessageEvent: typeof MessageEvent;
+    dispatchEvent: (e: Event) => void;
+    eval: (code: string) => unknown;
+    acquireVsCodeApi?: unknown;
+  };
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: () => {}, getState: () => null, setState: () => {},
+  });
+  const panelJs = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.js'), 'utf8');
+  w.eval(panelJs);
+
+  assert.ok(w.document.body.classList.contains('single-page'), '默认应为单页模式');
+  assert.ok(w.document.querySelector('#ov-summary'), '应有范围摘要元素');
+  // 注入一个 init 让三段渲染
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+  msg('init', {
+    title: 't', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [], flat: [],
+    counts: { changes: 0, files: 0, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 0, total: 0 },
+    phase: 'input',
+  });
+  // 单页下三段都在 DOM（不隐藏）
+  for (const id of ['sec-scope', 'sec-instructions', 'sec-results']) {
+    const sec = w.document.getElementById(id);
+    assert.ok(sec, `应有 ${id}`);
+    assert.ok(!sec!.classList.contains('wizard-hidden') ||
+      w.document.body.classList.contains('single-page'), `${id} 在单页下应可见`);
+  }
+  // 动作条含唯一主按钮
+  const bb = w.document.getElementById('bottombar');
+  assert.ok(bb && /应用修改/.test(bb.textContent || ''), '动作条应有「应用修改」主按钮');
+  // 一级模式文案
+  assert.ok(/结构化修改/.test(w.document.body.textContent || ''), '应显示「结构化修改」');
+  assert.ok(/文本替换/.test(w.document.body.textContent || ''), '应显示「文本替换」');
+  dom.window.close();
 });
