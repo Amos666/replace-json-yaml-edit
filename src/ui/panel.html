@@ -15,9 +15,15 @@
   <header class="toolbar" role="banner">
     <div class="tb-title">
       <span class="codicon codicon-edit" aria-hidden="true"></span>
-      <span id="app-title">{{TITLE}}</span>
+      <span class="tb-title-wrap">
+        <span id="app-title">{{TITLE}}</span>
+        <span class="tb-subtitle" id="tb-subtitle" aria-label="范围摘要"></span>
+      </span>
     </div>
     <div class="tb-actions" role="toolbar" aria-label="面板操作">
+      <button type="button" class="btn btn-root" data-action="pick-directory" aria-label="选择根目录" title="更换扫描根目录">
+        <span class="codicon codicon-root-folder" aria-hidden="true"></span><span class="btn-label">根目录 <b id="tb-root-label">工作区</b></span>
+      </button>
       <button type="button" class="btn btn-sec" data-action="import" aria-label="导入表达式集" title="导入表达式集">
         <span class="codicon codicon-cloud-download" aria-hidden="true"></span><span class="btn-label">导入</span>
       </button>

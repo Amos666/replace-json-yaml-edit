@@ -1036,3 +1036,70 @@ test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、�
   assert.ok(/文本替换/.test(w.document.body.textContent || ''), '应显示「文本替换」');
   dom.window.close();
 });
+
+
+/* ── 0.2.8 UI 对齐原型（mode=structured&editor=expr）：顶栏副标题 / big-code 编辑器 / 双色高亮 / 预览头 ── */
+test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块、双色高亮、预览头', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+    acquireVsCodeApi?: unknown;
+  };
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: () => {}, getState: () => null, setState: () => {},
+  });
+  const panelJs = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.js'), 'utf8');
+  w.eval(panelJs);
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  // 顶栏副标题 + 根目录按钮存在
+  assert.ok(w.document.querySelector('#tb-subtitle'), '应有顶栏副标题');
+  assert.ok(w.document.querySelector('#tb-root-label'), '应有根目录按钮标签');
+  assert.ok(w.document.querySelector('[data-action="pick-directory"].btn-root'), '应有根目录按钮');
+
+  // 注入结构化 instructions + flat（含已选），触发表达式模式
+  const exprIns = [{
+    id: 'y1', enabled: true, engine: 'structured', format: 'yaml',
+    fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'set', path: '',
+    yqScript: '.service.timeout = 45\ndel(.service.legacyMode)',
+  }];
+  msg('init', {
+    title: '批量修改', expressionSetVersion: 3, instructions: exprIns,
+    selection: {}, filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [],
+    flat: [{ uri: 'file:///a.yml', path: 'a.yml', ext: 'yml', checked: true, changeCount: 2, instructionCount: 1, applicable: true, name: 'a.yml', hitRanges: [], parseErrors: [], conflictIds: [], scanned: true }],
+    counts: { changes: 2, files: 1, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 1, total: 1 },
+    phase: 'results',
+  });
+  // 默认 insSubMode='form'；切到 expr
+  w.eval("document.querySelector('[data-action=\"ins-submode\"][data-mode=\"expr\"]')?.click();");
+  // big-code 编辑器：行号 gutter + 高亮影子 + textarea
+  assert.ok(w.document.querySelector('.big-code .gutter'), '应有带行号编辑器');
+  assert.ok(w.document.querySelector('#yq-hl'), '应有语法高亮影子层');
+  const ta = w.document.querySelector('#yq-input') as HTMLTextAreaElement | null;
+  assert.ok(ta && /timeout = 45/.test(ta.value), 'textarea 应含表达式内容');
+  // 语言标签 + 载入示例
+  assert.ok(/yq v4/.test(w.document.body.textContent || ''), '应显示 yq v4 语言标签');
+  assert.ok(w.document.querySelector('[data-action="load-example"]'), '应有载入示例按钮');
+  // 约束块
+  assert.ok(w.document.querySelector('.constraints'), '应有兼容性与结果约束块');
+
+  // 注入 diffs，验证预览头 + 双色高亮 + diff-foot
+  msg('preview', { diffs: [{
+    uri: 'file:///a.yml', path: 'a.yml', failed: false,
+    lines: [
+      { kind: 'ctx', oldNo: 8, newNo: 8, text: '  name: gateway' },
+      { kind: 'remove', oldNo: 10, newNo: null, text: 'timeout: 30' },
+      { kind: 'add', oldNo: null, newNo: 10, text: 'timeout: 45' },
+    ],
+  }] });
+  assert.ok(w.document.querySelector('.preview-head .pill'), '应有结果预览 pill');
+  assert.ok(/在左侧树中点选文件查看差异/.test(w.document.body.textContent || ''), '应有「点选文件查看差异」提示');
+  assert.ok(w.document.querySelector('.diff-line .word-del'), '删除行应有 word-del 红底高亮');
+  assert.ok(w.document.querySelector('.diff-line .word-add'), '新增行应有 word-add 绿底高亮');
+  assert.ok(w.document.querySelector('.diff-foot'), '应有 diff-foot 备份提示');
+  dom.window.close();
+});

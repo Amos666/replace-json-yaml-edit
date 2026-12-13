@@ -753,6 +753,60 @@
   }
   function renderInsStats() { const n = el('ins-stats'); if (n) n.innerHTML = renderInsStatsHtml(); }
 
+  /* ── 0.2.8 VIEW（纯渲染，无业务逻辑）：表达式语法高亮 ──────
+   * 输入：脚本文本；输出：带高亮 span 的 HTML。仅识别 yq 最小子集的 token，
+   * 高亮只作用于「影子层」，真实输入仍在 textarea（透明文字），不改任何消息。
+   */
+  function yqHighlight(text) {
+    const lines = String(text || '').split('\n');
+    return lines.map(function (ln) {
+      if (!ln) return '<span class="cl"></span>';
+      // 注释
+      if (/^\s*#/.test(ln)) return '<span class="cc">' + esc(ln) + '</span>';
+      // token：路径（.a.b）、函数 del、比较、数字、操作符、标点
+      let out = '';
+      const re = /(\.[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*)|(\bdel\b)|(-?\b\d+(?:\.\d+)?\b)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(==|!=|>=|<=|[=+*/|>])|([().,\[\]])/g;
+      let last = 0, m;
+      while ((m = re.exec(ln)) !== null) {
+        if (m.index > last) out += '<span class="cx">' + esc(ln.slice(last, m.index)) + '</span>';
+        const cls = m[1] ? 'cv' : m[2] ? 'cf' : m[3] ? 'cn' : m[4] ? 'cs' : m[5] ? 'co' : 'cp';
+        out += '<span class="' + cls + '">' + esc(m[0]) + '</span>';
+        last = m.index + m[0].length;
+      }
+      if (last < ln.length) out += '<span class="cx">' + esc(ln.slice(last)) + '</span>';
+      return out;
+    }).join('\n');
+  }
+  /** 0.2.8：yq 表达式编辑器（行号 gutter + 高亮影子 + 透明 textarea），贴近原型 big-code。 */
+  function yqEditorHtml(script) {
+    const ln = String(script || '').split('\n');
+    const nums = ln.map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
+    const taH = Math.max(3, ln.length) * 1.55 + 'em';
+    return '<div class="expr-area">' +
+      '<div class="field-label">修改表达式</div>' +
+      '<div class="big-code">' +
+        '<div class="gutter" aria-hidden="true">' + nums + '</div>' +
+        '<div class="code-wrap">' +
+          '<pre class="code-hl" id="yq-hl" aria-hidden="true">' + yqHighlight(script) + '</pre>' +
+          '<textarea class="yq-textarea" id="yq-input" data-ins-field="yqScript" spellcheck="false" style="height:' + taH + '" aria-label="修改表达式">' + esc(script || '') + '</textarea>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hint-line">每个文件独立处理<span class="dot">·</span>YAML 输出为 YAML，JSON 输出为 JSON<span class="dot">·</span>只注入表达式，不注入 Shell 命令</div>' +
+      '</div>';
+  }
+  /** 0.2.8 VIEW：兼容性与结果约束信息块（文案对齐我们自己的字节写入+快照回退语义）。 */
+  function constraintsHtml() {
+    return '<div class="constraints">' +
+      '<h4>兼容性与结果约束</h4>' +
+      '<ul>' +
+        '<li><b>语法方言固定为 yq v4 子集</b>（实验性）。复杂语法（select / if / env / 递归）一期不支持，会在预览中标注跳过原因。</li>' +
+        '<li><b>逐文件处理并保留键序、注释与缩进</b>；表达式读取扫描时的原值。无法保证语义级保留的情况（如锚点、标签、折叠标量）会在预览中说明并显示逐行差异。</li>' +
+        '<li><b>写入前校验文件哈希</b>，误改可用「一键回退」按原文快照整体还原；不做逐处撤销。</li>' +
+      '</ul>' +
+      '<div class="note">差异语义由扩展定义，不等同于 JSON Patch 的 <span class="mono">add</span>：父路径缺失或类型不符时默认跳过（严格策略下报错）。写入采用字节落盘，不打开编辑器标签。</div>' +
+      '</div>';
+  }
+
   function renderInstructions() {
     const eng = curEngine();
     el('tab-structured').setAttribute('aria-selected', String(eng === 'structured'));
@@ -769,20 +823,26 @@
         '<button type="button" class="seg-btn" data-action="ins-submode" data-mode="expr" aria-pressed="' + (S.insSubMode === 'expr') + '">表达式</button>' +
         '</div>'
       : '';
-    let html = '<div class="ins-toolbar">' +
-      '<span class="ins-count">共 ' + total + ' 条指令' + (mixed ? '（双引擎混用）' : '') + '</span>' +
+    // 0.2.8 UI对齐：mode-bar（二级 seg + 语言/适用范围标签 + 载入示例）
+    const langLabel = eng === 'structured'
+      ? 'yq v4 · Mike Farah · YAML + JSON'
+      : '已选 ' + (Array.isArray(S.flat) ? S.flat.filter(function (f) { return f.checked; }).length : 0) + ' 个文件（含 .yml / .json）';
+    let html = '<div class="mode-bar">' +
       subSeg +
-      '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' 添加' + (eng === 'structured' ? '结构化' : '文本') + '指令</button>' +
+      '<span class="label">' + (eng === 'structured' ? '语言' : '适用范围') + '</span>' +
+      '<span class="lang-select"><span>' + esc(langLabel) + '</span>' + ic('chevron-down') + '</span>' +
+      '<span class="spacer"></span>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' 添加' + (eng === 'structured' ? (S.insSubMode === 'expr' ? '指令' : '操作') : '指令') + '</button>' +
+      '<button type="button" class="btn btn-sm" data-action="load-example">' + ic('symbol-function') + ' 载入示例</button>' +
       '</div>';
     if (eng === 'structured' && S.insSubMode === 'expr') {
-      // 0.2.7 P3 F13：yq 子集表达式编辑区（实验性）
+      // 0.2.8：原型 big-code 编辑器（行号 + 高亮影子 + 透明 textarea）
       const yqIns = S.instructions.find(function (i) { return i.yqScript !== undefined; });
-      html += '<div class="yq-editor">' +
-        '<div class="field-label">修改表达式（yq v4 子集 · 实验性）</div>' +
-        '<textarea class="yq-textarea" data-ins-field="yqScript" spellcheck="false" rows="6" placeholder="# 每行一条，例如：\n.service.timeout = 45\ndel(.service.legacyMode)\n# 一期支持 .a.b = v / del(.a.b) / .a.b += v">' +
-        esc(yqIns ? yqIns.yqScript : '') + '</textarea>' +
-        '<div class="adv-hint">' + ic('info') + ' 一期支持 .a.b = v、del(.a.b)、.a.b += v；复杂语法（select/if/env/递归）暂不支持。读取的是扫描时原值。</div>' +
-        '</div>';
+      html += yqEditorHtml(yqIns ? yqIns.yqScript : '');
+      // 表达式模式警示条（对齐原型：= 是创建或覆盖）
+      html += '<div class="warn-bar">' + ic('warning') +
+        ' 注意：<code>=</code> 是「创建或覆盖」，不是「仅新增」；需要严格区分新增和修改时，使用表单模式。</div>';
+      html += constraintsHtml();
     } else if (!list.length) {
       html += emptyState('edit', '暂无指令，点「添加」配置批量修改。', '添加第一条指令', 'add-ins');
     } else {
@@ -791,14 +851,17 @@
     if (S.errors.length) html += errBox(S.errors[S.errors.length - 1].message);
     // 0.2.7 P1 F5：模式级警示条（位置固定在编辑区下方）
     const hasInsert = list.some(function (i) { return (i.kind || '') === 'insert'; });
-    if (eng === 'structured') {
-      html += '<div class="ins-warn' + (hasInsert ? ' is-danger' : '') + '">' + ic('warning') +
+    if (eng === 'structured' && S.insSubMode !== 'expr') {
+      html += '<div class="warn-bar' + (hasInsert ? ' danger' : '') + '">' + ic('warning') +
         ' 注意：结构化「新增」对已存在的键会覆盖（当修改处理）；需要严格区分新增/修改时，把该指令的「变更策略」设为严格。</div>';
-    } else {
-      html += '<div class="ins-warn is-danger">' + ic('warning') +
+    } else if (eng === 'text') {
+      html += '<div class="warn-bar danger">' + ic('warning') +
         ' 文本模式不解析结构，可能破坏缩进、注释与引号风格；应用前请确认逐行差异。</div>';
     }
-    html += '<div class="ins-stats" id="ins-stats">' + renderInsStatsHtml() + '</div>';
+    // 表达式模式下无旧值分布统计，不渲染空标题（贴近原型连续面板）
+    if (!(eng === 'structured' && S.insSubMode === 'expr')) {
+      html += '<div class="ins-stats" id="ins-stats">' + renderInsStatsHtml() + '</div>';
+    }
     body.innerHTML = html;
     applyDisabled();
   }
@@ -1325,7 +1388,9 @@
       let textHtml = esc(l.text);
       const hi = wordHi.get(idx);
       if (hi && hi[1] > hi[0]) {
-        textHtml = esc(l.text.slice(0, hi[0])) + '<mark class="word-hi">' + esc(l.text.slice(hi[0], hi[1])) + '</mark>' + esc(l.text.slice(hi[1]));
+        // 0.2.8：原型双色词级高亮 —— 删除行红底、新增行绿底
+        const wc = l.kind === 'remove' ? 'word-del' : (l.kind === 'add' ? 'word-add' : 'word-hi');
+        textHtml = esc(l.text.slice(0, hi[0])) + '<mark class="' + wc + '">' + esc(l.text.slice(hi[0], hi[1])) + '</mark>' + esc(l.text.slice(hi[1]));
       }
       return '<div class="diff-line ' + (l.kind === 'remove' ? 'del' : (l.kind === 'add' ? 'add' : 'ctx')) + '" role="listitem" aria-label="' + esc(aria) + '">' +
         '<span class="gutter" aria-hidden="true"><span>' + esc(oldNo) + '</span><span>' + esc(newNo) + '</span></span>' +
@@ -1356,17 +1421,25 @@
     const warn = S.counts.warnings > 0
       ? '<div class="diff-warn">' + ic('warning') + ' 存在 ' + S.counts.warnings + ' 处警示，请逐条核对后再应用</div>' : '';
     const failedBtn = '<button type="button" class="btn btn-sec btn-sm" data-action="diff-toggle-failed" aria-pressed="' + S.diffOnlyFailed + '" title="只看有失败/冲突的文件">' + (S.diffOnlyFailed ? '显示全部' : '仅看失败') + '</button>';
-    const wsBtn = '<button type="button" class="btn btn-sec btn-sm" data-action="diff-toggle-ws" aria-pressed="' + S.diffIgnoreWs + '" title="忽略空白上下文行">' + (S.diffIgnoreWs ? '显示空白' : '忽略空白') + '</button>';
     const nav = '<button type="button" class="icon-btn" data-action="diff-prev" aria-label="上一个文件" title="上一个文件"' + (idx <= 0 ? ' aria-disabled="true"' : '') + '>' + ic('arrow-left') + '</button>' +
       '<button type="button" class="icon-btn" data-action="diff-next" aria-label="下一个文件" title="下一个文件"' + (idx >= list.length - 1 ? ' aria-disabled="true"' : '') + '>' + ic('arrow-right') + '</button>';
+    const changeCount = cur.lines ? cur.lines.filter(function (l) { return l.kind === 'add' || l.kind === 'remove'; }).length : 0;
+    const foot = '<div class="diff-foot">' + ic('check') + ' 预览副本已计算 ' + changeCount + ' 处差异，尚未写入磁盘' +
+      '<span class="spacer"></span><span class="muted">写入前校验文件哈希 · 备份至 .batchedit/backups/</span></div>';
     return '<div class="diff-pane"><div class="diff-head">' +
       '<span class="diff-title">' + esc(cur.path) + '</span>' +
+      '<span class="pill ok">' + changeCount + ' 处修改</span>' +
       '<select class="diff-file-select" id="diff-file-select" aria-label="选择查看的文件 Diff">' + opts + '</select>' +
-      nav + failedBtn + wsBtn +
-      '<button type="button" class="btn btn-sec btn-sm" data-action="diff-mode" aria-pressed="' + S.diffTextMode + '" title="切换统一/文本视图">' + ic('notebook') + ' ' + (S.diffTextMode ? '表格视图' : '文本视图') + '</button>' +
+      nav +
+      '<span class="diff-ws"><span class="small muted">忽略空白</span><button type="button" class="switch' + (S.diffIgnoreWs ? ' on' : '') + '" data-action="diff-toggle-ws" aria-pressed="' + S.diffIgnoreWs + '" aria-label="忽略空白" title="忽略空白上下文行"></button></span>' +
+      failedBtn +
+      '<div class="seg seg-view" role="group" aria-label="Diff 视图">' +
+        '<button type="button" class="seg-btn' + (!S.diffTextMode ? ' on' : '') + '" data-action="diff-mode" data-view="unified" aria-pressed="' + (!S.diffTextMode) + '" title="统一视图">' + ic('diff') + '</button>' +
+        '<button type="button" class="seg-btn' + (S.diffTextMode ? ' on' : '') + '" data-action="diff-mode" data-view="text" aria-pressed="' + S.diffTextMode + '" title="文本视图">' + ic('notebook') + '</button>' +
+      '</div>' +
       '<button type="button" class="icon-btn" data-action="open-file" data-uri="' + esc(cur.uri) + '" aria-label="在编辑器中查看 ' + esc(cur.path) + '" title="在编辑器中查看">' + ic('go-to-file') + '</button>' +
       '</div>' + warn +
-      '<div class="diff-scroll" role="list" aria-label="' + esc(cur.path) + ' 的逐行 diff">' + renderDiffLines(cur.lines || []) + '</div></div>';
+      '<div class="diff-scroll" role="list" aria-label="' + esc(cur.path) + ' 的逐行 diff">' + renderDiffLines(cur.lines || []) + '</div>' + foot + '</div>';
   }
   function reportPanelHtml(r) {
     const c = function (x) { return esc(x); };
@@ -1488,7 +1561,17 @@
     if (!S.hasInit) { body.innerHTML = skeletonHtml(4); return; }
     const errHtml = S.errors.length ? errBox(S.errors[S.errors.length - 1].message) : '';
     const reportHtml = (S.report && S.phase === 'report') ? reportPanelHtml(S.report) : '';
-    body.innerHTML = errHtml + reportHtml +
+    // 0.2.8 UI对齐：结果预览头（pill 计数 + 失败数 + 「在左侧树中点选文件查看差异」）
+    const failedN = S.diffs.filter(function (d) { return d.failed; }).length;
+    const pvHead = '<div class="preview-head">' +
+      ic('target') + '<span>结果预览</span>' +
+      '<span class="pill ok">' + (S.counts.files || 0) + ' 个文件 / ' + (S.counts.changes || 0) + ' 处</span>' +
+      (failedN ? '<span class="pill err">' + failedN + ' 个失败</span>' : '') +
+      '<span class="spacer"></span>' +
+      '<span class="small muted preview-hint">在左侧树中点选文件查看差异</span>' +
+      '<button type="button" class="icon-btn" data-action="diff-toggle-failed" aria-pressed="' + S.diffOnlyFailed + '" title="仅看失败">' + ic('filter') + '</button>' +
+      '</div>';
+    body.innerHTML = errHtml + reportHtml + pvHead +
       '<div class="results-grid"><div class="results-left">' +
       '<div class="results-tabs"><span class="field-label">变更文件目录树（只读）</span></div>' + groupsHtml() +
       '</div><div class="results-right">' + diffPaneHtml() + '</div></div>';
@@ -1509,6 +1592,12 @@
       sumEl.innerHTML = ic('folder') + ' <b>' + esc(root || '工作区') + '</b>' +
         ' · 已选 <b>' + selected.length + '</b>/' + flat.length + ' 个文件' +
         (selected.length ? ' · ' + yaml + ' YAML / ' + json + ' JSON' : '');
+      // 0.2.8 UI对齐：把同一份摘要镜像到顶栏副标题与根目录按钮（宿主状态单一真相，UI 两处只渲染）。
+      const sub = el('tb-subtitle');
+      if (sub) sub.innerHTML = esc(root || '工作区') + ' · ' + selected.length + ' 个文件已选' +
+        (selected.length ? ' · ' + yaml + ' YAML / ' + json + ' JSON' : '');
+      const rootLbl = el('tb-root-label');
+      if (rootLbl) rootLbl.textContent = root || '工作区';
     }
     const stats = [
       { k: 'changes', label: '变更', v: c.changes, ico: 'edit' },
@@ -2107,6 +2196,33 @@
         S.insSubMode = t.getAttribute('data-mode') === 'expr' ? 'expr' : 'form';
         persist(); renderInstructions(); break;
       }
+      case 'load-example': {
+        // 0.2.8：载入示例脚本（原型「载入示例…」），仅当当前无脚本或用户确认时覆盖
+        const eng = curEngine();
+        const sample = eng === 'text'
+          ? '# sed 表达式（每行一条）\ns/^(\\s*timeout:\\s*).*/\\1timeout: 45/'
+          : '# 修改表达式（yq v4 子集）\n.service.timeout = 45\n.service.retries = 3\ndel(.service.legacyMode)';
+        const apply = function () {
+          if (eng === 'text') {
+            // 文本模式：填入第一条文本指令的 pattern（若不存在则新增）
+            let ti = S.instructions.find(function (i) { return i.engine === 'text'; });
+            if (!ti) { ti = newInstruction('text'); S.instructions.push(ti); }
+            ti.kind = 'replace'; ti.pattern = sample.split('\n').filter(function (l) { return l && l.charAt(0) !== '#'; }).join('\n');
+          } else {
+            let yq = S.instructions.find(function (i) { return i.yqScript !== undefined; });
+            if (!yq) { yq = newInstruction('structured'); yq.yqScript = ''; S.instructions.push(yq); }
+            yq.yqScript = sample;
+            S.insSubMode = 'expr';
+          }
+          commitInstructions(true); renderInstructions(); toast('已载入示例，可按需修改');
+        };
+        const hasContent = eng === 'text'
+          ? S.instructions.some(function (i) { return i.engine === 'text' && i.pattern; })
+          : S.instructions.some(function (i) { return i.yqScript && i.yqScript.trim(); });
+        if (hasContent) showConfirm('载入示例', '<p>载入示例会覆盖当前表达式 / 替换内容，确定继续？</p>', apply);
+        else apply();
+        break;
+      }
       case 'toggle-literal': {
         const id = t.getAttribute('data-id');
         const ins = S.instructions.find(function (i) { return i.id === id; }); if (!ins) return;
@@ -2324,7 +2440,7 @@
       case 'cancel-scan': post({ type: 'cancelScan' }); break;
       case 'preview-all': flushPending(); post({ type: 'previewAll' }); break;
       case 'apply': requestApply(); break;
-      case 'diff-mode': S.diffTextMode = !S.diffTextMode; renderResults(); break;
+      case 'diff-mode': S.diffTextMode = t.getAttribute('data-view') === 'text' ? true : (t.getAttribute('data-view') === 'unified' ? false : !S.diffTextMode); renderResults(); break;
       case 'diff-toggle-failed': S.diffOnlyFailed = !S.diffOnlyFailed; renderResults(); break;
       case 'diff-toggle-ws': S.diffIgnoreWs = !S.diffIgnoreWs; renderResults(); break;
       case 'diff-prev':
@@ -2392,6 +2508,12 @@
           S.instructions.push(yq);
         }
         yq.yqScript = t.value;
+        // UI 视图层：同步高亮影子层与行号（纯渲染，不改数据语义）
+        const hl = el('yq-hl'); if (hl) hl.innerHTML = yqHighlight(t.value);
+        const gut = document.querySelector('.big-code .gutter');
+        const nLines = String(t.value || '').split('\n').length;
+        if (gut) gut.innerHTML = String(t.value || '').split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
+        t.style.height = (Math.max(3, nLines) * 1.55) + 'em';
         commitInstructions();
         return;
       }

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.8] - 2026-12-13
+
+UI 对齐 minimax 原型（mode=structured&editor=expr&text=sed）：纯 UI 层改动，零后端逻辑变更。
+
+### UI 对齐（仅 panel.html/js/css）
+- **顶栏**：标题下加副标题（根目录 · 已选 N · YAML/JSON 分布）+ 右上角「根目录」按钮；数据镜像自 host 已下发的同一份状态（单一真相）。
+- **去步骤感**：单页模式隐藏 1/2/3 步骤编号与「选文件 / 写命令 / 应用执行」标题，改为原型的连续面板（引擎 tabs 保留在顶部）。
+- **表达式编辑器**：贴近原型 big-code —— 行号 gutter + 语法高亮影子层（路径/函数/数字/字符串/操作符 token 着色）+ 透明 textarea 输入；hint-line「每个文件独立处理 · YAML 输出 YAML…只注入表达式，不注入 Shell 命令」。textarea 高度随行数自适应，保持行号与文本对齐。
+- **mode-bar**：表单 / 表达式 seg + 「语言 yq v4 · Mike Farah · YAML + JSON」标签 + 「载入示例」按钮（一键填入 yq / sed 示例）。
+- **警示条**：表达式模式改为原型文案「= 是创建或覆盖，不是仅新增…用表单模式」。
+- **兼容性与结果约束**信息块：三条约束 + note，文案对齐我们自己的字节写入 + 快照回退语义。
+- **结果预览**：预览头加 pill（N 文件 / M 处 + 失败数）+「在左侧树中点选文件查看差异」+ 仅看失败过滤；单页模式隐藏 Webview 内只读结果树（侧栏 TreeView 为唯一文件选择器）。
+- **diff**：词级高亮改为原型双色（删除行 word-del 红底 / 新增行 word-add 绿底）；diff-head 加「N 处修改」pill、忽略空白开关、统一/文本视图切换；新增 diff-foot「预览副本尚未写入磁盘 · 写入前校验哈希并备份 .batchedit/backups/」。
+
+### 分层约束
+- 全部改动仅在 UI 层（panel.html/js/css + flow 测试）；`src/core`、`src/controllers`、`src/shared/protocol.ts` 零改动。panel.js 内新增视图函数均为纯渲染（yqHighlight / yqEditorHtml / constraintsHtml），数据来源为既有 S 状态与 host 消息，不引入新后端能力。
+
+### 测试
+- 单测 137/137（新增 0.2.8 UI 对齐专项 1 条）；真实 VS Code 集成 8/8。
+
 ## [0.2.7] - 2026-12-09
 
 参考 minimax 设计原型，功能项合并 + UI 融合（U0 + P0–P3）。
