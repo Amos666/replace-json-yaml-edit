@@ -3,7 +3,7 @@
  *
  *   真实宿主（src/controllers/**，经 module.registerHooks 注入 vscode 桩）
  *        ↕ Webview 消息（stubState.uiDeliver / webviewHandler）
- *   真实前端（src/ui/panel.js 跑在 jsdom 里，操作真实 DOM）
+ *   真实前端（src/ui/** 经 esbuild 内存打包后的产物，跑在 jsdom 里，操作真实 DOM）
  *
  * 覆盖 5 个报告缺陷的完整用户路径：
  *   bug1 选择目录弹窗 + 默认工作区根目录 + 可选工作区外目录
@@ -20,6 +20,25 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+
+/**
+ * 0.2.9：Webview 前端已按职责拆成 src/ui/{core,views,ui}/*.js，
+ * 由 src/ui/main.js 统一装配。这里用 esbuild 在内存里打包成单文件再喂给 jsdom，
+ * 保证测试不依赖 dist 产物（CI 里 npm test 早于 npm run build）。
+ */
+async function bundleWebview(): Promise<string> {
+  const esbuild = await import('esbuild');
+  const result = await esbuild.build({
+    entryPoints: [path.join(repoRoot, 'src', 'ui', 'main.js')],
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2020',
+    write: false,
+    logLevel: 'silent',
+  });
+  return result.outputFiles[0].text;
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..');
@@ -89,7 +108,7 @@ interface Ui {
   lastMessages: () => AnyMsg[];
 }
 
-function createUi(html: string, onPost: (msg: AnyMsg) => void, wizard = true): Ui {
+async function createUi(html: string, onPost: (msg: AnyMsg) => void, wizard = true): Promise<Ui> {
   const dom = new JSDOM(html, {
     runScripts: 'outside-only',
     pretendToBeVisual: true,
@@ -108,7 +127,7 @@ function createUi(html: string, onPost: (msg: AnyMsg) => void, wizard = true): U
     getState: () => null,
     setState: () => {},
   });
-  const panelJs = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.js'), 'utf8');
+  const panelJs = await bundleWebview();
   const before = stub.stubState.hostMessages.length;
   const q = (sel: string): Element | null => win.document.querySelector(sel);
   const ui: Ui = {
@@ -170,7 +189,7 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     .replace(/\{\{[A-Z_]+\}\}/g, '');
   // 先建 DOM 并接好消息通道，再执行 panel.js（其末尾会立刻 post ready），
   // 否则 init 会在 uiDeliver 就绪前送达而丢失。
-  const ui = createUi(html, (m) => stub.uiToHost(m));
+  const ui = await createUi(html, (m) => stub.uiToHost(m));
   stub.stubState.uiDeliver = (m) => {
     const w = ui.win as unknown as { MessageEvent: typeof MessageEvent; dispatchEvent: (e: Event) => void; };
     w.dispatchEvent(new w.MessageEvent('message', { data: m }));
@@ -993,7 +1012,7 @@ test('0.2.4 无错误时 error-strip[hidden] 不占位、有错误时仍可见',
 
 
 /* ── 0.2.7 P0：单页模式（侧栏为唯一文件选择器，Webview 三段同屏） ── */
-test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、隐藏向导', () => {
+test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、隐藏向导', async () => {
   const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as {
@@ -1006,7 +1025,7 @@ test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、�
   (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
     postMessage: () => {}, getState: () => null, setState: () => {},
   });
-  const panelJs = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.js'), 'utf8');
+  const panelJs = await bundleWebview();
   w.eval(panelJs);
 
   assert.ok(w.document.body.classList.contains('single-page'), '默认应为单页模式');
@@ -1039,7 +1058,7 @@ test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、�
 
 
 /* ── 0.2.8 UI 对齐原型（mode=structured&editor=expr）：顶栏副标题 / big-code 编辑器 / 双色高亮 / 预览头 ── */
-test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块、双色高亮、预览头', () => {
+test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块、双色高亮、预览头', async () => {
   const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as {
@@ -1050,7 +1069,7 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
   (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
     postMessage: () => {}, getState: () => null, setState: () => {},
   });
-  const panelJs = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.js'), 'utf8');
+  const panelJs = await bundleWebview();
   w.eval(panelJs);
   const msg = (type: string, payload: unknown) =>
     w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
@@ -1102,4 +1121,57 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
   assert.ok(w.document.querySelector('.diff-line .word-add'), '新增行应有 word-add 绿底高亮');
   assert.ok(w.document.querySelector('.diff-foot'), '应有 diff-foot 备份提示');
   dom.window.close();
+});
+
+
+/* ── 0.2.9 UI 对齐原型 + 分层：三处计数一致（U8） ── */
+test('0.2.9 切换修改模式后三处「已选」计数一致', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+    acquireVsCodeApi?: unknown;
+  };
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: () => {}, getState: () => null, setState: () => {},
+  });
+  const panelJs = await bundleWebview();
+  w.eval(panelJs);
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  // 两个 YAML 文件（结构化 JSON 白名单下会被锁定 → 计数必须排除锁定项）
+  const flat = [
+    { uri: 'file:///a.yml', path: 'a.yml', ext: 'yml', checked: true, changeCount: 1, instructionCount: 1, applicable: true, name: 'a.yml', hitRanges: [], parseErrors: [], conflictIds: [], scanned: true },
+    { uri: 'file:///b.yml', path: 'b.yml', ext: 'yml', checked: true, changeCount: 1, instructionCount: 1, applicable: true, name: 'b.yml', hitRanges: [], parseErrors: [], conflictIds: [], scanned: true },
+  ];
+  msg('init', {
+    title: '批量修改', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [], flat,
+    counts: { changes: 2, files: 2, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 1, total: 2 },
+    phase: 'results',
+  });
+
+  // 切到「文本替换」（目标格式变 sed → 白名单失效 → 文件全部可选）
+  w.eval("document.querySelector('[data-action=\"engine-tab\"][data-engine=\"text\"]')?.click();");
+  await until(() => !!w.document.querySelector('[data-action="text-submode"]'),
+    '切到文本模式后应出现「字面量 / sed」二级切换');
+
+  const num = (text: string, re: RegExp, label: string) => {
+    const m = text.match(re);
+    assert.ok(m, label + ' 应有计数（实际文本：' + text.slice(0, 120) + '）');
+    return parseInt(m![1], 10);
+  };
+  const subTxt = (w.document.querySelector('#tb-subtitle')?.textContent) || '';
+  const ovTxt = (w.document.querySelector('#ov-summary')?.textContent) || '';
+  const bbTxt = (w.document.querySelector('#bottombar')?.textContent) || '';
+  // 标题块副标题 / 概览摘要 / 底栏 三处「已选」必须相同
+  const sub = num(subTxt, /(\d+)\s*个文件已选/, '标题块副标题');
+  const scope = num(ovTxt, /已选\s*(\d+)/, '概览摘要');
+  const bb = num(bbTxt, /已选\s*(\d+)/, '底栏');
+  assert.equal(sub, scope, '标题块与概览摘要的已选数应一致');
+  assert.equal(bb, scope, '底栏与概览摘要的已选数应一致（sub=' + sub + ' scope=' + scope + ' bb=' + bb + '）');
+  assert.equal(scope, 2, 'sed 模式下两个 YAML 文件都应可选 → 已选 2（实际 ' + scope + '）');
 });

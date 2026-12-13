@@ -11,6 +11,7 @@ node_modules/**
 .gitattributes
 tsconfig.json
 esbuild.mjs
+scripts/**
 structured-batch-edit-spec.md
 ui-mockup.html
 UI-DELIVERY.md

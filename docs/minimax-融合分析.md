@@ -322,3 +322,75 @@ UI 可以自由把页面改成三步、单页、两栏或标签页，只要仍�
 
 - core 测试不碰 UI；flow 测试只测 protocol 接线；integration 测真实 VS Code。
 - UI 改版时：core / integration 测试不应因布局变化而修改；若发现需要改，说明后端混入了视图概念，应回到 §7.1–7.4 纠正。
+
+---
+
+## 8. 0.2.9 落地的代码分层（Webview 内部）
+
+> 0.2.9 落地：`src/ui/panel.js` 从 2700 行单体 IIFE 拆成 15 个按职责分层的 ES 模块。
+> 拆分由 `scripts/split-panel.mjs` 机械完成（TypeScript AST 精确取语句边界 + 自动算依赖），
+> 保证**行为零改变**：151 个原函数 148 个函数体逐字等价，其余 3 个仅差 `rt.` 前缀改写。
+
+### 8.1 目录与依赖方向
+
+```
+src/ui/
+  main.js            入口：唯一装配点（事件绑定 + 消息分发 + 启动），无业务逻辑
+  core/              纯逻辑与状态，不含 DOM 结构知识
+    api.js           与 VS Code API 的唯一接触点（acquireVsCodeApi / post）
+    util.js          纯工具（转义 / codicon / 取元素 / ID / 防抖）
+    state.js         前端状态 S + 归一化 + 持久化 + 跨模块可变运行时 rt
+    protocol.js      与宿主通信的唯一出口（setInstructions / setFilter / ...）
+    filters.js       筛选与可见性判定（纯函数）
+  views/             纯渲染：读状态产出 HTML，不改状态
+    widgets.js       通用片段（空态 / 面板 / 错误条 / 高亮 / toast / announce）
+    tags.js          可编辑标签控件
+    disabled.js      四态禁用
+    instructions.js  指令区（表单 / 表达式 / 文本字面量 / sed）
+    scope.js         文件范围区（筛选器 + 文件树）
+    results.js       结果预览区（结果树 + 逐行 diff）
+    shell.js         外壳（概览 / 底栏 / 错误条 / 审阅卡 / 弹框 / 步骤条）
+  ui/                交互与宿主消息
+    host.js          宿主消息 → 前端状态（唯一入口）
+    actions.js       主动动作（审阅 / 确认 / 菜单 / 提交回调）
+    events.js        事件委托（click / input / change / 键盘）
+```
+
+**依赖方向严格单向，无循环依赖**（构建期已校验）：
+
+```
+core/  ←  views/  ←  ui/  ←  main.js
+```
+
+- `views/` 不依赖 `ui/`：视图只读状态产出 HTML，要刷新界面由 `ui/` 层调用视图函数。
+- `ui/` 不被 `core/` 依赖：宿主通信出口在 `core/protocol.js`，UI 层只调用它。
+
+### 8.2 跨模块可变状态的收敛
+
+ESM 的 `import` 绑定是只读的，导入方无法赋值。因此原先散落各处的 7 个可变变量
+（`flatByPath` / `flatVersion` / `visCache` / `hitCache` / `selCache` / `dirStats` /
+`confirmCallback`）统一收敛到 `core/state.js` 的 `rt` holder：
+
+```js
+export const rt = { flatByPath: ..., flatVersion: 0, visCache: ..., ... };
+```
+
+所有跨模块读写统一写成 `rt.xxx`，「谁改的、谁负责」一眼可查。
+只被单一模块使用的可变变量（如 `lastTriPath`）保持模块内 `let`，不外泄。
+
+> 注意：`rt` 必须声明在 `core/state.js` **文件最前面**——`const` 有 TDZ，
+> 先用后声明会在打包后报 `rt is not defined`。
+
+### 8.3 打包与测试
+
+- Webview 入口改为 `src/ui/main.js`，由 esbuild 单独打包成 `dist/ui/panel.js`（IIFE）。
+  `esbuild.mjs` 增加第二个构建上下文；`src/ui/{core,views,ui}` 与 `main.js` 是**源码**，
+  不会随 VSIX 分发（`copyUiAssets` 显式排除）。
+- `test/host/flow.test.ts` 用 esbuild **内存打包**后再喂给 jsdom，
+  因此 `npm test` 不依赖 `npm run build`（CI 里单测早于打包）。
+
+### 8.4 分层违规的守门
+
+- 新增功能应「加字段 / 加消息」，而不是把逻辑塞进视图。
+- 视图层若需要刷新其它区域，走 `ui/` 层的动作函数，不直接互相 import。
+- 构建期用脚本校验无循环依赖；`core/` 不得 import `views/` 或 `ui/`。

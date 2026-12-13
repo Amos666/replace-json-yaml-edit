@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.9] - 2026-12-13
+
+对齐 minimax 原型（mode=structured&editor=expr&text=sed）剩余差距 + Webview 内部代码分层。
+
+### UI 对齐（剩余 5 块）
+- **独立标题块**：标题（批量修改）+ 副标题（根目录 · 已选 N · YAML/JSON 分布）+ 根目录按钮 + 设置齿轮，从顶栏移入内容区首块（对齐原型 plug-head）。
+- **一级模式 tabs 下移**：结构化修改 / 文本替换移到标题块正下方，改下划线 tab 样式，右侧带「先选文件范围，再写表达式与结果预览」。
+- **文本模式专属面板**：新增「字面量 / sed（高级）」二级形态——字面量面板 = 查找 / 替换为 + 三个开关（区分大小写 / 全字匹配 / 仅替换每行首次出现）+「需要正则？切到 sed」；sed 子模式 = 每行一条的表达式代码区 + 「每行独立执行」提示；文本模式约束与警示文案按原型改写。
+- **底栏与概览计数同源**（U8）：切换修改模式 / 目标格式后，三处「已选」此前会不一致（切换引擎未失效勾选缓存、概览与底栏未重绘），现统一为 `selectedUris()` 口径并补齐刷新。
+
+### 代码分层（Webview 内部）
+- `src/ui/panel.js`（2700 行单体 IIFE）拆为 15 个按职责分层的 ES 模块：
+  `main.js`（唯一装配点）/ `core/{api,util,state,protocol,filters}`（纯逻辑与状态）/ `views/{widgets,tags,disabled,instructions,scope,results,shell}`（纯渲染）/ `ui/{host,actions,events}`（交互与宿主消息）。
+- 依赖方向严格单向 `core ← views ← ui ← main.js`，**无循环依赖**（构建期校验）。
+- 7 个跨模块可变变量收敛到 `core/state.js` 的 `rt` holder（ESM import 只读，导入方无法赋值）。
+- 拆分由 `scripts/split-panel.mjs` 机械完成（TypeScript AST 取语句边界 + 自动计算跨模块依赖），**行为零改变**：151 个原函数中 148 个函数体逐字等价，其余 3 个仅差 `rt.` 前缀改写。
+- Webview 入口改为 `src/ui/main.js` 并由 esbuild 单独打包为 `dist/ui/panel.js`；`flow.test` 改用 esbuild 内存打包，`npm test` 不再依赖 `npm run build`。
+
+### 测试
+- 单测 138/138（新增「切换修改模式后三处已选计数一致」1 条）；真实 VS Code 集成 8/8。
+- headless Chrome 实拍核验：无运行时错误，标题块 / 一级 tabs / 表达式编辑器 / 文本面板 / 双色 diff 均正常。
+
 ## [0.2.8] - 2026-12-13
 
 UI 对齐 minimax 原型（mode=structured&editor=expr&text=sed）：纯 UI 层改动，零后端逻辑变更。

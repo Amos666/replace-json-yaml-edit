@@ -1,0 +1,366 @@
+/* views/shell.js —— 外壳视图（概览、底栏、错误条、审阅卡、预览弹框、步骤条）。纯视图。 */
+import {
+  post,
+} from '../core/api';
+
+import {
+  isLocked,
+  selectedUris,
+  whitelistText,
+} from '../core/filters';
+
+import {
+  flushPending,
+} from '../core/protocol';
+
+import {
+  S,
+  curEngine,
+} from '../core/state';
+
+import {
+  el,
+  esc,
+  ic,
+} from '../core/util';
+
+import {
+  applyDisabled,
+} from './disabled';
+
+import {
+  renderInstructions,
+} from './instructions';
+
+import {
+  renderDiffLines,
+  renderResults,
+} from './results';
+
+import {
+  renderScopePreserve,
+} from './scope';
+
+import {
+  announce,
+} from './widgets';
+
+const STEPS = [
+  { id: 1, label: '选要修改文件' },
+  { id: 2, label: '写修改的命令' },
+  { id: 3, label: '应用执行' },
+];
+
+/* ── 概览 / 错误条 / 审阅 / 底栏 ───────────────────────── */
+
+export function renderOverview() {
+  const c = S.counts;
+  // 0.2.7 P0 U2/U8：范围摘要（根目录 · 已选 N/M · 格式分布），计数来自同一份 S 状态。
+  const sumEl = el('ov-summary');
+  if (sumEl) {
+    const flat = Array.isArray(S.flat) ? S.flat : [];
+    // U8：三处计数同源 —— 与筛选区/底栏一致（已选且未被结构化白名单锁定）
+    const selected = flat.filter(function (f) { return f.checked === true && !isLocked(f); });
+    const yaml = selected.filter(function (f) { return /ya?ml$/i.test(f.ext || ''); }).length;
+    const json = selected.filter(function (f) { return /jsonc?$/i.test(f.ext || ''); }).length;
+    const root = S.scopeRoot ? S.scopeRoot.split(/[\/]/).filter(Boolean).pop() : (S.workspaceName || '工作区');
+    sumEl.innerHTML = ic('folder') + ' <b>' + esc(root || '工作区') + '</b>' +
+      ' · 已选 <b>' + selected.length + '</b>/' + flat.length + ' 个文件' +
+      (selected.length ? ' · ' + yaml + ' YAML / ' + json + ' JSON' : '');
+    // 0.2.9 UI对齐：把同一份摘要镜像到标题块副标题与根目录按钮（宿主状态单一真相，UI 只渲染）。
+    const sub = el('tb-subtitle');
+    if (sub) sub.innerHTML = esc(root || '工作区') + ' · ' + selected.length + ' 个文件已选' +
+      (selected.length ? ' · ' + yaml + ' YAML / ' + json + ' JSON' : '');
+    const rootLbl = el('tb-root-label');
+    if (rootLbl) rootLbl.textContent = root || '工作区';
+  }
+  // 0.2.9：一级模式 tabs 移到内容区顶部，状态同步点也移到总览渲染（随每次状态更新刷新）
+  const eng = curEngine();
+  const tabS = el('tab-structured'), tabT = el('tab-text');
+  if (tabS) tabS.setAttribute('aria-selected', String(eng === 'structured'));
+  if (tabT) tabT.setAttribute('aria-selected', String(eng === 'text'));
+  const plugTitle = el('plug-title');
+  if (plugTitle) plugTitle.textContent = S.title || '批量修改';
+  const stats = [
+    { k: 'changes', label: '变更', v: c.changes, ico: 'edit' },
+    { k: 'files', label: '文件', v: c.files, ico: 'file' },
+    { k: 'warnings', label: '警示', v: c.warnings, ico: 'warning', bad: 'warn' },
+    { k: 'parseErrors', label: '解析失败', v: c.parseErrors, ico: 'error', bad: 'bad' },
+    { k: 'conflicts', label: '冲突', v: c.conflicts, ico: 'issues', bad: 'bad' },
+  ];
+  el('ov-stats').innerHTML = stats.map(function (s) {
+    return '<button type="button" class="ov-stat ' + (s.v > 0 && s.bad ? ('is-' + s.bad) : '') + '" data-action="jump" data-group="' + s.k + '" ' +
+      'aria-label="' + s.label + ' ' + s.v + '，点击跳转到结果分组" title="跳转到「' + s.label + '」分组">' +
+      ic(s.ico) + '<span class="ov-label">' + s.label + '</span><span class="ov-num">' + s.v + '</span></button>';
+  }).join('');
+  // 0.1.7 反馈：删掉「就绪 N/M」数量对比与进度条（逐文件广播是性能大头）。
+  // 只保留手动刷新 / 取消两个图标入口。
+  const scanning = S.phase === 'scanning';
+  el('ov-scan').innerHTML =
+    '<button type="button" class="icon-btn" data-action="scan" aria-label="重新载入文件列表" title="重新载入文件列表">' + ic('refresh') + '</button>' +
+    '<button type="button" class="icon-btn" data-action="cancel-scan" aria-label="取消扫描" ' + (scanning ? '' : 'aria-disabled="true" ') + 'title="' + (scanning ? '取消当前扫描' : '仅扫描进行中可取消') + '">' + ic('close') + '</button>';
+}
+
+export function renderErrorStrip() {
+  const box = el('error-strip');
+  if (!S.errors.length) { box.hidden = true; box.innerHTML = ''; return; }
+  const e = S.errors[S.errors.length - 1];
+  box.hidden = false;
+  box.innerHTML = ic('error') +
+    '<div class="err-text"><strong>' + esc(e.message) + '</strong>' +
+    (e.detail ? '<div class="err-detail">' + esc(e.detail) + '</div>' : '') + '</div>' +
+    '<div class="err-actions">' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="retry-scan">' + ic('refresh') + ' 重试扫描</button>' +
+    '<button type="button" class="icon-btn" data-action="dismiss-error" aria-label="关闭错误提示" title="关闭">' + ic('close') + '</button></div>';
+}
+
+function reviewActionsHtml() {
+  return '<div class="review-actions">' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="review" data-ra="prev">' + ic('arrow-left') + ' 上一个</button>' +
+    '<button type="button" class="btn btn-primary btn-sm" data-action="review" data-ra="selectNext">选中并下一个 ' + ic('arrow-right') + '</button>' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="review" data-ra="skip">跳过</button>' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="review" data-ra="selectRest">全选剩余</button>' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="review" data-ra="end">结束审阅</button></div>';
+}
+
+export function renderReview() {
+  const card = el('review-card');
+  if (!S.review.active) { card.hidden = true; card.innerHTML = ''; return; }
+  card.hidden = false;
+  const r = S.review, it = r.item;
+  const pct = r.total ? Math.round((r.index + 1) / r.total * 100) : 0;
+  let head = '<div class="review-head"><span class="review-progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + r.total + '" aria-valuenow="' + (r.index + 1) + '" aria-label="逐个审阅进度">' +
+    (r.index + 1) + ' / ' + r.total + ' <span class="progressbar"><i style="width:' + pct + '%"></i></span></span>' +
+    (r.message ? '<span class="review-msg">' + esc(r.message) + '</span>' : '') + '</div>';
+  if (!it) { card.innerHTML = head + '<div class="review-msg">' + esc(r.message || '队列已结束') + '</div>' + reviewActionsHtml(); return; }
+  card.innerHTML = head +
+    '<div class="review-path">' + ic('file') + ' ' + esc(it.path) + '</div>' +
+    '<div class="review-badges"><span class="ext-badge">' + esc(it.ext || '') + '</span>' +
+    '<span class="badge">适用 ' + it.instructionCount + ' 条指令</span>' +
+    '<span class="badge">预计 ' + it.changeCount + ' 处变更</span></div>' +
+    (it.diff ? '<div class="review-diff">' + renderDiffLines(it.diff.lines || []) + '</div>' : '') +
+    reviewActionsHtml();
+}
+
+/* ── 0.1.2 三步向导 ─────────────────────────────────────── */
+
+export function renderWizard() {
+  const w = el('wizard'); if (!w) return;
+  // 每步实时状态徽标：① 已选 N ② 指令 N ③ 变更 N（不抢主色，tabular-nums）
+  const badgeLabels = ['已选', '指令', '变更'];
+  const badgeVals = [selectedUris().length, S.instructions.length, S.counts.changes || 0];
+  const steps = STEPS.map(function (st, i) {
+    return (i ? '<span class="wiz-sep" aria-hidden="true"></span>' : '') +
+      '<button type="button" class="wiz-step' + (st.id < S.step ? ' is-done' : '') + '" data-action="wizard-step" data-step="' + st.id + '"' +
+      (S.step === st.id ? ' aria-current="step"' : '') + ' title="跳到第 ' + st.id + ' 步：' + esc(st.label) + '">' +
+      '<span class="wiz-n">' + (st.id < S.step ? ic('check') : st.id) + '</span>' + esc(st.label) +
+      '<span class="wiz-badge"><span class="wb-label">' + badgeLabels[i] + '</span><span class="wb-n">' + badgeVals[i] + '</span></span>' +
+      '</button>';
+  }).join('');
+  // 0.1.7 反馈：删除「扫描文件」按钮，改为设定目录/筛选条件后自动载入。
+  // 0.1.9：前一步/后一步引导统一由底栏提供，向导条不再重复按钮（步骤本身可点跳转）。
+  w.innerHTML = steps;
+  const h = el('wiz-hint');
+  if (h) {
+    const hints = [
+      '默认全部不选中，点「全选匹配」加入修改列表；换筛选条件不会清空已选，可多次追加（仅 ' + (whitelistText() || '全部类型') + ' 显示并可修改，其它后缀已隐藏）。',
+      '添加指令：设置 / 删除 / 新增值，或切到文本 sed 做正则替换。',
+      '核对 Diff 后点「应用」一次提交并保存，误改可一键回退。',
+    ];
+    h.innerHTML = ic('info') + '<span>' + esc(hints[S.step - 1] || hints[0]) + '</span>';
+  }
+  renderStepFooters();
+}
+
+/** 每步区块底部的「步骤落点」：左侧状态摘要 + 右侧下一步主 CTA（第③步落点是底栏，不加）。 */
+
+function renderStepFooters() {
+  const sf = el('scope-footer');
+  if (sf) sf.innerHTML = ''; // 第①步落点已合并进「文件选择器」底部的确认条（实时刷新）
+  const inf = el('ins-footer');
+  if (inf) inf.innerHTML = ''; // 下一步引导统一由底栏提供
+}
+
+/** 换步统一入口：先 flush 未落定编辑，再换步；进入第③步时按需自动预览一次。 */
+
+export function gotoStep(st) {
+  flushPending(); // 换步前先把未落定的编辑发给宿主，避免下一步拿到过期结果
+  S.step = (st >= 1 && st <= 3) ? st : 1;
+  const single = document.body.classList.contains('single-page');
+  renderWizard(); applyStep(); renderBottomBar(); renderResults(); applyDisabled();
+  if (single) {
+    // 单页：步骤条已隐藏，仅滚动到目标 section；diff 由宿主 postDiffs 自动刷新。
+    const target = { 1: 'sec-scope', 2: 'sec-instructions', 3: 'sec-results' }[S.step];
+    const n = target ? el(target) : null;
+    if (n && n.scrollIntoView) n.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  announce('已进入第 ' + S.step + ' 步：' + STEPS[S.step - 1].label);
+  if (S.step === 3 && S.phase !== 'applying' && S.phase !== 'scanning') {
+    post({ type: 'previewAll' });
+  }
+}
+
+function applyStep() {
+  // 0.2.7 P0：单页模式下所有 section 同时显示，不再按 step 隐藏。
+  // 保留 wizard-hidden class 仅作兼容（CSS 在 single-page 下覆盖为 display:block）。
+  if (document.body.classList.contains('single-page')) return;
+  const shown = { 1: 'sec-scope', 2: 'sec-instructions', 3: 'sec-results' }[S.step] || 'sec-scope';
+  ['sec-instructions', 'sec-scope', 'sec-results'].forEach(function (id) {
+    const n = el(id); if (n) n.classList.toggle('wizard-hidden', shown !== id);
+  });
+}
+
+/* ── 0.1.2 双击文件预览 ─────────────────────────────────── */
+/** 0.2.7 P3 F16：设置浮层（只读，展示宿主配置项与修改位置）。 */
+
+export function showSettings() {
+  const body = el('settings-body');
+  if (body) {
+    body.innerHTML = '<div class="settings-note">以下配置在 VS Code 的 <code>settings.json</code> 中修改（搜索 <code>batchReplace.</code>）：</div>' +
+      '<ul class="settings-list">' +
+      '<li><b>batchReplace.maxFiles</b> — 文件树最多拉取多少个文件（默认 5000）</li>' +
+      '<li><b>batchReplace.maxFileSizeMB</b> — 单文件大小上限（默认 5 MB）</li>' +
+      '<li><b>batchReplace.maxMatchesPerFile</b> — 单文件每指令最多命中数（默认 2000）</li>' +
+      '<li><b>batchReplace.defaultExclude</b> — 默认排除的 glob</li>' +
+      '<li><b>batchReplace.enableAltShortcut</b> — 启用备用快捷键 Ctrl+Alt+Shift+B</li>' +
+      '</ul>' +
+      '<div class="settings-note">表达式集默认导出到工作区的 <code>.batchedit/</code> 目录；写入前会校验文件哈希，误改可用「一键回退」整体还原。</div>';
+  }
+  const m = el('settings-modal'); if (m) m.hidden = false;
+}
+
+export function hideSettings() { const m = el('settings-modal'); if (m) m.hidden = true; }
+
+export function hidePreview() { const m = el('preview-modal'); if (m) m.hidden = true; }
+
+/** 0.2.6：渲染预览弹框正文（文本 / 结构节点两视图）。 */
+
+export function renderPreviewBody(p) {
+  const body = el('preview-body');
+  if (!body) return;
+  if (p.error) { body.innerHTML = '<div class="pv-error">' + ic('warning') + ' ' + esc(p.error) + '</div>'; return; }
+  if (S.pvView === 'structure' && S.pvNodes.length) {
+    let html = '<div class="pv-nodes">';
+    html += '<div class="pv-nodes-head"><span>路径（点击复制）</span><span>类型 / 值</span></div>';
+    S.pvNodes.forEach(function (n) {
+      html += '<div class="pv-node-row" data-node-path="' + esc(n.path) + '">' +
+        '<button type="button" class="pv-node-copy" data-action="copy-node-path" data-path="' + esc(n.path) + '" title="复制路径 ' + esc(n.path) + '">' +
+          '<span class="pv-node-path">' + esc(n.path) + '</span>' + ic('copy') +
+        '</button>' +
+        '<span class="pv-node-meta"><span class="pv-node-type">' + esc(n.type) + '</span><span class="pv-node-val" title="' + esc(n.preview) + '">' + esc(n.preview) + '</span><span class="pv-node-line">L' + n.line + '</span></span>' +
+        '</div>';
+    });
+    html += '</div>';
+    body.innerHTML = html;
+    return;
+  }
+  const lines = String(p.text || '').split('\n');
+  const shown = lines.slice(0, 1500);
+  let html = '<div class="pv-code">';
+  shown.forEach(function (ln, i) {
+    html += '<div class="pv-line"><span class="pv-no">' + (i + 1) +
+      '</span><span class="pv-text">' + esc(ln || ' ') + '</span></div>';
+  });
+  html += '</div>';
+  body.innerHTML = html;
+}
+
+export function onFileContent(p) {
+  S.previewUri = p.uri || '';
+  const title = el('preview-title');
+  if (title) {
+    title.innerHTML = ic('file') + '<span class="pv-path">' + esc(p.path || p.uri || '') + '</span>' +
+      (p.ext ? '<span class="badge ext-badge">' + esc(p.ext) + '</span>' : '');
+  }
+  S.pvText = String(p.text || '');
+  S.pvNodes = Array.isArray(p.nodes) ? p.nodes : [];
+  if (!S.pvNodes.length) S.pvView = 'text';
+  const tb = el('pv-toolbar');
+  if (tb) {
+    let bar = '';
+    if (S.pvNodes.length) {
+      bar += '<div class="seg" role="group" aria-label="预览视图">' +
+        '<button type="button" class="seg-btn" data-action="pv-view" data-view="text" aria-pressed="' + (S.pvView === 'text') + '">文本</button>' +
+        '<button type="button" class="seg-btn" data-action="pv-view" data-view="structure" aria-pressed="' + (S.pvView === 'structure') + '">结构节点 (' + S.pvNodes.length + ')</button>' +
+        '</div>';
+    }
+    bar += ic('info') + '<span>源文件只读预览 · 用于定位要修改的值，不会改动文件</span>';
+    tb.innerHTML = bar;
+  }
+  const body = el('preview-body');
+  renderPreviewBody(p);
+  const note = el('pv-note-inline');
+  if (note && p.truncated && S.pvView === 'text') {
+    note.innerHTML = ic('warning') + ' 内容已截断（只预览前 128KB / 节点只取前 1500 行）';
+  } else if (note) note.innerHTML = '';
+  const m = el('preview-modal');
+  if (m) { m.hidden = false; const b = m.querySelector('[data-action="preview-close"]'); if (b) b.focus(); }
+}
+
+function bottomBarNavHtml() {
+  const step = S.step;
+  const labels = ['', '写修改命令', '预览并应用'];
+  const hints = [
+    '',
+    '第 ① 步：确认要修改的文件范围',
+    '第 ② 步：写好要写入 / 删除的命令',
+  ];
+  const prev = step > 1
+    ? '<button type="button" class="btn btn-sec" data-action="wizard-step" data-step="' + (step - 1) + '">' + ic('arrow-left') + ' 上一步</button>'
+    : '';
+  const next = '<button type="button" class="btn btn-primary" data-action="wizard-step" data-step="' + (step + 1) + '">' +
+    '下一步：' + esc(labels[step]) + ' ' + ic('arrow-right') + '</button>';
+  return '<div class="bb-nav">' +
+    '<span class="bb-nav-hint">' + ic('info') + ' ' + esc(hints[step]) + '</span>' +
+    '<span class="row-spacer"></span>' + prev + next + '</div>';
+}
+
+function bottomBarActionsHtml() {
+  const n = S.counts.changes || 0, f = S.counts.files || 0;
+  const sel = selectedUris().length;
+  const disabled = sel === 0 || S.phase === 'applying';
+  return '<div class="bb-stats">变更 <span class="bb-n">' + n + '</span> · 文件 <span class="bb-n">' + f + '</span> · 已选 <span class="bb-n">' + sel + '</span></div>' +
+    '<div class="bb-actions">' +
+    '<button type="button" class="btn btn-sec" data-action="preview-all">' + ic('preview') + ' 重新预览</button>' +
+    '<button type="button" class="btn btn-primary" data-action="apply"' + (disabled ? ' aria-disabled="true"' : '') +
+    ' title="' + (disabled ? '请先选择文件范围或等待应用完成' : '点击即保存所选变更（无需确认），误改可一键回退') + '">' +
+    ic('check') + ' 应用修改（' + f + ' 文件 / ' + n + ' 处）' + ic('arrow-right') + '</button>' +
+    '<button type="button" class="btn btn-sec" data-action="undo-last"' + (S.canUndo ? '' : ' aria-disabled="true"') +
+    ' title="' + (S.canUndo ? '把上次应用过的 ' + S.undoFiles + ' 个文件整体还原并保存' : '暂无可回退的批量修改') + '">' +
+    ic('discard') + ' 一键回退</button>' +
+    '</div>' +
+    '<div class="bb-hint">' + ic('info') + ' 应用即全部保存 · 误改可一键回退（Ctrl+Alt+Z）</div>';
+}
+
+export function renderBottomBar() {
+  const bb = el('bottombar');
+  if (S.review.active) {
+    bb.innerHTML = '<div class="bb-review">' +
+      '<button type="button" class="btn btn-sec" data-action="review" data-ra="prev">' + ic('arrow-left') + ' 上一个</button>' +
+      '<span class="review-progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + S.review.total + '" aria-valuenow="' + (S.review.index + 1) + '" aria-label="审阅进度">' + (S.review.index + 1) + ' / ' + S.review.total + '</span>' +
+      '<button type="button" class="btn btn-primary" data-action="review" data-ra="selectNext">选中并下一个 ' + ic('arrow-right') + '</button>' +
+      '<button type="button" class="btn btn-sec" data-action="review" data-ra="skip">跳过</button>' +
+      '<button type="button" class="btn btn-sec" data-action="review" data-ra="selectRest">全选剩余</button>' +
+      '<button type="button" class="btn btn-sec" data-action="review" data-ra="end">结束</button></div>';
+    return;
+  }
+  // 0.2.7 P0：单页模式动作条常驻（唯一主按钮「应用修改」）；分步模式保留旧逻辑。
+  const single = document.body.classList.contains('single-page');
+  bb.innerHTML = (single || S.step === 3) ? bottomBarActionsHtml() : bottomBarNavHtml();
+}
+
+/* ── 总渲染 ─────────────────────────────────────────────── */
+
+export function renderAll() {
+  renderOverview();
+  renderErrorStrip();
+  renderInstructions();
+  renderScopePreserve();
+  renderResults();
+  renderReview();
+  renderBottomBar();
+  renderWizard();
+  applyStep();
+  applyDisabled();
+}

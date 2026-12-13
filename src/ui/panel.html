@@ -15,15 +15,9 @@
   <header class="toolbar" role="banner">
     <div class="tb-title">
       <span class="codicon codicon-edit" aria-hidden="true"></span>
-      <span class="tb-title-wrap">
-        <span id="app-title">{{TITLE}}</span>
-        <span class="tb-subtitle" id="tb-subtitle" aria-label="范围摘要"></span>
-      </span>
+      <span class="tb-title-wrap"><span id="app-title">{{TITLE}}</span></span>
     </div>
     <div class="tb-actions" role="toolbar" aria-label="面板操作">
-      <button type="button" class="btn btn-root" data-action="pick-directory" aria-label="选择根目录" title="更换扫描根目录">
-        <span class="codicon codicon-root-folder" aria-hidden="true"></span><span class="btn-label">根目录 <b id="tb-root-label">工作区</b></span>
-      </button>
       <button type="button" class="btn btn-sec" data-action="import" aria-label="导入表达式集" title="导入表达式集">
         <span class="codicon codicon-cloud-download" aria-hidden="true"></span><span class="btn-label">导入</span>
       </button>
@@ -35,9 +29,6 @@
       </button>
       <button type="button" class="btn btn-sec" data-action="help" aria-label="帮助" title="帮助">
         <span class="codicon codicon-question" aria-hidden="true"></span><span class="btn-label">帮助</span>
-      </button>
-      <button type="button" class="btn btn-sec" data-action="settings" aria-label="设置" title="设置">
-        <span class="codicon codicon-gear" aria-hidden="true"></span><span class="btn-label">设置</span>
       </button>
     </div>
   </header>
@@ -67,6 +58,33 @@
   <!-- ── Content: three sections ───────────────────────────── -->
   <main class="content" id="content">
 
+    <!-- 0.2.9 标题块（对齐原型 plug-head）：标题 + 副标题 + 根目录 + 设置 -->
+    <section class="plug-head" id="plug-head" aria-label="标题块">
+      <div class="plug-title">
+        <span class="logo codicon codicon-edit" aria-hidden="true"></span>
+        <div class="plug-title-text">
+          <div class="ph-title" id="plug-title">批量修改</div>
+          <div class="ph-sub" id="tb-subtitle" aria-label="范围摘要"></div>
+        </div>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-root" data-action="pick-directory" aria-label="选择根目录" title="更换扫描根目录">
+        <span class="codicon codicon-root-folder" aria-hidden="true"></span><span class="btn-label">根目录：<b id="tb-root-label">工作区</b></span>
+      </button>
+      <button type="button" class="btn btn-sec btn-icon" data-action="settings" aria-label="设置" title="设置">
+        <span class="codicon codicon-gear" aria-hidden="true"></span>
+      </button>
+    </section>
+
+    <!-- 0.2.9 一级模式：结构化修改 / 文本替换（对齐原型 mode-tabs） -->
+    <nav class="mode-tabs" id="mode-tabs" aria-label="修改模式">
+      <div class="tabs tabs-underline" role="tablist" aria-label="修改模式" id="engine-tabs">
+        <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="structured" aria-selected="true" id="tab-structured">结构化修改</button>
+        <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="text" aria-selected="false" id="tab-text">文本替换</button>
+      </div>
+      <span class="mt-hint">先选文件范围，再写表达式与结果预览</span>
+    </nav>
+
     <!-- 区块① 文件范围（与向导 ①②③ 顺序一致） -->
     <section class="section" id="sec-scope" aria-labelledby="h-scope">
       <div class="sec-head">
@@ -90,12 +108,6 @@
     <section class="section wizard-hidden" id="sec-instructions" aria-labelledby="h-instructions">
       <div class="sec-head">
         <h2 class="sec-title" id="h-instructions"><span class="sec-step" aria-hidden="true">2</span><span class="codicon codicon-list-ordered" aria-hidden="true"></span>写修改的命令<span class="sec-sub">新增 / 修改 / 删除 要写入的值</span></h2>
-        <div class="sec-head-actions">
-          <div class="tabs" role="tablist" aria-label="引擎" id="engine-tabs">
-            <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="structured" aria-selected="true" id="tab-structured">结构化修改</button>
-            <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="text" aria-selected="false" id="tab-text">文本替换</button>
-          </div>
-        </div>
       </div>
       <div class="sec-body" id="ins-body" aria-disabled="false">
         <div class="state-skeleton" aria-hidden="true">
