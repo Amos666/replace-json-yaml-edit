@@ -23,7 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const commands: Array<[string, () => void | Promise<void>]> = [
-    ['structedit.openPanel', () => controller.commandOpenPanel()],
+    ['structedit.openPanel', () => controller.commandOpenPanelAndTree()],
     ['structedit.useCursorPath', () => controller.commandUseCursorPath()],
     ['structedit.useSelectionAsPattern', () => controller.commandUseSelectionAsPattern()],
     ['structedit.applyFile', () => controller.commandApplyFile()],
@@ -36,6 +36,27 @@ export function activate(context: vscode.ExtensionContext): void {
     ['structedit.resetRoot', () => controller.sidebarResetRoot()],
     ['structedit.refreshTree', () => controller.sidebarRefresh()],
     ['structedit.clearAll', () => controller.sidebarClearAll()],
+    // 0.2.10：TreeView 过滤条件框（原型侧栏过滤入口）
+    ['structedit.filterFiles', () => {
+      // 打开过滤框时，保证 edit 区 webview 也一并打开
+      void vscode.commands.executeCommand('structedit.openPanel');
+      const cur = controller.getSidebarFilterText();
+      return vscode.window.showInputBox({
+        title: '批量修改 · 文件过滤条件',
+        prompt: '路径 / 扩展名 / 关键词，空格分隔；! 排除。例：conf *.yaml !legacy',
+        placeHolder: '如 conf *.yaml !legacy',
+        value: cur,
+      }).then((raw) => {
+        if (raw !== undefined) {
+          controller.sidebarSetFilter(raw);
+          void vscode.commands.executeCommand('setContext', 'structedit.hasFilter', !!raw.trim());
+        }
+      });
+    }],
+    ['structedit.clearFilter', () => {
+      controller.sidebarSetFilter('');
+      void vscode.commands.executeCommand('setContext', 'structedit.hasFilter', false);
+    }],
   ];
 
   for (const [id, handler] of commands) {
@@ -44,13 +65,18 @@ export function activate(context: vscode.ExtensionContext): void {
 
   /* ── 0.2.7 U0：原生侧栏 TreeView ───────────────────────────── */
   const provider = new FileTreeProvider(controller);
-  controller.setTreeRefresh(() => provider.refresh());
   const treeView = vscode.window.createTreeView('structeditFiles', {
     treeDataProvider: provider,
     canSelectMany: true,
     showCollapseAll: true,
   });
   context.subscriptions.push(treeView);
+  // 原型侧栏：side-scope 摘要写入 description，side-note 注脚写入 message
+  controller.setTreeRefresh(() => {
+    provider.refresh();
+    treeView.description = provider.getScopeDescription();
+    treeView.message = provider.getFooterNote();
+  });
 
   // 勾选变化 → 复用 controller.sidebarSelect / sidebarSelectFolder（走既有 onSelect 语义）
   context.subscriptions.push(treeView.onDidChangeCheckboxState((e) => {

@@ -85,24 +85,8 @@
       <span class="mt-hint">先选文件范围，再写表达式与结果预览</span>
     </nav>
 
-    <!-- 区块① 文件范围（与向导 ①②③ 顺序一致） -->
-    <section class="section" id="sec-scope" aria-labelledby="h-scope">
-      <div class="sec-head">
-        <h2 class="sec-title" id="h-scope"><span class="sec-step" aria-hidden="true">1</span><span class="codicon codicon-files" aria-hidden="true"></span>选要修改文件<span class="sec-sub">选择目录、过滤并勾选文件</span></h2>
-        <div class="sec-head-actions" id="scope-head-actions"></div>
-      </div>
-      <div class="sec-body" id="scope-body" aria-disabled="false">
-        <div class="state-skeleton" aria-hidden="true">
-          <div class="skel-line" style="width:70%"></div>
-          <div class="skel-line" style="width:96%"></div>
-          <div class="skel-line" style="width:88%"></div>
-          <div class="skel-line" style="width:94%"></div>
-          <div class="skel-line" style="width:80%"></div>
-        </div>
-      </div>
-      <div class="review-card" id="review-card" hidden></div>
-      <div class="step-footer" id="scope-footer" role="group" aria-label="第①步落点"></div>
-    </section>
+    <!-- 0.2.10：文件范围区已移除 —— 选择/过滤/勾选文件全部在左侧原生 TreeView 完成。
+         本 Webview 只保留「写命令 + 结果预览」。 -->
 
     <!-- 区块② 指令 -->
     <section class="section wizard-hidden" id="sec-instructions" aria-labelledby="h-instructions">

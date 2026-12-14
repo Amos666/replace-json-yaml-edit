@@ -125,6 +125,7 @@ function reviewActionsHtml() {
 
 export function renderReview() {
   const card = el('review-card');
+  if (!card) return; // 0.2.10：随文件范围区一起移除
   if (!S.review.active) { card.hidden = true; card.innerHTML = ''; return; }
   card.hidden = false;
   const r = S.review, it = r.item;

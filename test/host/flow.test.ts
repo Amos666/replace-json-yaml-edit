@@ -108,6 +108,24 @@ interface Ui {
   lastMessages: () => AnyMsg[];
 }
 
+/**
+ * 0.2.10：生产 Webview 已移除「文件范围区」（选择/过滤/勾选全部移到侧栏 TreeView）。
+ * 但这些端到端测试是通过 Webview 消息协议驱动宿主逻辑的，仍需要一个 scope DOM 来发消息。
+ * 因此测试里注入这段 shim（模拟旧版 #scope-body），让 renderScope 正常产出交互元素；
+ * 生产 HTML 保持干净、不含任何筛选 UI。
+ */
+const SCOPE_SHIM = `
+<section class="section" id="sec-scope" aria-labelledby="h-scope">
+  <div class="sec-head">
+    <h2 class="sec-title" id="h-scope"><span class="sec-step" aria-hidden="true">1</span>选要修改文件</h2>
+    <div class="sec-head-actions" id="scope-head-actions"></div>
+  </div>
+  <div class="sec-body" id="scope-body"><div class="state-skeleton"></div></div>
+  <div class="review-card" id="review-card" hidden></div>
+  <div class="step-footer" id="scope-footer"></div>
+</section>
+`;
+
 async function createUi(html: string, onPost: (msg: AnyMsg) => void, wizard = true): Promise<Ui> {
   const dom = new JSDOM(html, {
     runScripts: 'outside-only',
@@ -136,6 +154,15 @@ async function createUi(html: string, onPost: (msg: AnyMsg) => void, wizard = tr
     boot() {
       // 0.2.7 P0：默认 wizard 兼容老流程测试；单页专项测试传 wizard=false。
       if (wizard) (win.document.body as HTMLElement).setAttribute('data-step-mode', 'wizard');
+      // 0.2.10：注入测试专用 scope DOM（生产 Webview 已移除），让老端到端测试继续经消息驱动宿主。
+      if (!win.document.getElementById('scope-body')) {
+        const content = win.document.getElementById('content');
+        const ins = win.document.getElementById('sec-instructions');
+        if (content && ins) content.insertBefore(
+          new (win as unknown as typeof globalThis).DOMParser().parseFromString(SCOPE_SHIM, 'text/html').body.firstElementChild!,
+          ins,
+        );
+      }
       win.eval(panelJs);
       stub.flushQueuedToHost();
     },
@@ -1040,8 +1067,9 @@ test('0.2.7 P0 单页模式：三段同显、动作条常驻、范围摘要、�
     counts: { changes: 0, files: 0, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 0, total: 0 },
     phase: 'input',
   });
-  // 单页下三段都在 DOM（不隐藏）
-  for (const id of ['sec-scope', 'sec-instructions', 'sec-results']) {
+  // 0.2.10：生产 Webview 的「文件范围区」已移除（筛选在侧栏 TreeView），单页只剩指令 + 预览两段
+  assert.equal(w.document.getElementById('sec-scope'), null, '单页生产 DOM 不应再有文件范围区');
+  for (const id of ['sec-instructions', 'sec-results']) {
     const sec = w.document.getElementById(id);
     assert.ok(sec, `应有 ${id}`);
     assert.ok(!sec!.classList.contains('wizard-hidden') ||
@@ -1174,4 +1202,35 @@ test('0.2.9 切换修改模式后三处「已选」计数一致', async () => {
   assert.equal(sub, scope, '标题块与概览摘要的已选数应一致');
   assert.equal(bb, scope, '底栏与概览摘要的已选数应一致（sub=' + sub + ' scope=' + scope + ' bb=' + bb + '）');
   assert.equal(scope, 2, 'sed 模式下两个 YAML 文件都应可选 → 已选 2（实际 ' + scope + '）');
+});
+
+
+/* ── 0.2.10 侧栏能力：过滤框复用宿主 filter 语义；生产 Webview 不含筛选区 ── */
+test('0.2.10 侧栏过滤 API 与生产 Webview 无筛选区', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+
+  // 生产 HTML 不应再包含文件范围/筛选区的 DOM
+  assert.doesNotMatch(html, /id="sec-scope"/, '生产 Webview 不应有文件范围区');
+  assert.doesNotMatch(html, /id="filter-input"/, '生产 Webview 不应有过滤输入框');
+  assert.doesNotMatch(html, /data-action="target-format"/, '生产 Webview 不应有目标格式切换');
+
+  // 侧栏 filter API：controller.sidebarSetFilter 走 host 既有 setFilter 语义
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+
+  controller.sidebarSetFilter('conf *.yaml !legacy');
+  assert.equal(controller.getSidebarFilterText(), 'conf *.yaml !legacy', '侧栏过滤串应写入宿主 filter');
+  controller.sidebarSetFilter('');
+  assert.equal(controller.getSidebarFilterText(), '', '清除过滤后 filter 串为空');
 });

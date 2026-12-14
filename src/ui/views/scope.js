@@ -428,6 +428,8 @@ export function focusRow(path) {
 
 function renderScope() {
   const body = el('scope-body');
+  // 0.2.10：文件范围区已移除（筛选全部在侧栏 TreeView），此处不再渲染。
+  if (!body) return;
   if (!S.hasInit) { body.innerHTML = skeletonHtml(5); return; }
   const tf = S.targetFormat;
   const structured = tf !== 'sed';

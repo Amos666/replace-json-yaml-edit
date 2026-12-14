@@ -394,3 +394,36 @@ export const rt = { flatByPath: ..., flatVersion: 0, visCache: ..., ... };
 - 新增功能应「加字段 / 加消息」，而不是把逻辑塞进视图。
 - 视图层若需要刷新其它区域，走 `ui/` 层的动作函数，不直接互相 import。
 - 构建期用脚本校验无循环依赖；`core/` 不得 import `views/` 或 `ui/`。
+
+---
+
+## 9. 0.2.10：TreeView 对齐原型侧栏 + 文件筛选归位
+
+> 用户裁决：**文件选择/过滤/勾选全部在左侧原生 TreeView 完成**，Webview 不再承担任何文件筛选 UI。
+
+### 9.1 TreeView 对齐原型侧栏
+- **过滤条件框**（原型 side-head 的过滤入口）：`view/title` 加「过滤文件」按钮
+  （`structedit.filterFiles`），点击弹 `showInputBox`，输入后走 `controller.sidebarSetFilter()`
+  ——**复用宿主既有 `onSetFilter` 语义**，与旧 Webview 的 `setFilter` 完全同源，零后端能力改动。
+  另加「清除过滤」按钮（`structedit.clearFilter`，仅当有过滤时显示）。
+- **side-scope 摘要**：`TreeView.description` = `controller.getSidebarScopeText()`
+  （根目录 · 已选 N/M），随每次重算刷新。
+- **side-note 注脚**：`TreeView.message` =「文件夹勾选含子目录 · 筛选不移除已选 · 行尾「N 处」为预览命中数」。
+- 树行本身（勾选/半选降级/`sel/total`/`N 处`/失败/`⋯` 菜单）在 0.2.7 已对齐原型。
+
+### 9.2 打开 TreeView 同时打开 edit 区
+- `structedit.openPanel` 入口改为 `commandOpenPanelAndTree()`：reveal Webview + `structeditFiles.focus`，
+  保证两个 view 一起出现。过滤/打开文件等侧栏命令也会先打开 edit 区。
+
+### 9.3 删除 Webview 的文件筛选区
+- `panel.html` 删除 `#sec-scope` 整段（根目录/目标格式/过滤框/结果树/全选清空/确认条/高级筛选）。
+- 生产 Webview 只剩：标题块 → 一级模式 tabs → 指令编辑区（表单/表达式/文本字面量/sed）→
+  结果预览 → 动作条。
+- `renderScope` / `renderReview` 对不存在的 DOM 做了防御性 no-op；消息协议（setFilter/setScope 等）
+  保留不变，宿主侧仍是唯一真相。
+- 测试：端到端测试通过「测试专用 scope DOM shim」继续经 Webview 消息协议驱动宿主逻辑；
+  生产 HTML 保持干净。新增「侧栏过滤 API + 生产无筛选区」专项测试。
+
+### 9.4 分层不变量
+- 本轮仍是**纯 UI 层改动**：`src/core`、`src/controllers`（除 `controller.ts` 暴露侧栏薄壳 API）、
+  `src/shared/protocol.ts` 无业务逻辑改动；侧栏命令走既有 `onSetFilter`/`onSelect`。

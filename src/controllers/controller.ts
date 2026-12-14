@@ -197,6 +197,26 @@ export class PanelController {
   sidebarFocusFile(uri: string): void {
     this.post({ type: 'focusDiff', payload: { uri } });
   }
+  /** 0.2.10：侧栏过滤框 → 复用既有 onSetFilter 语义（与 webview setFilter 完全同源）。 */
+  sidebarSetFilter(raw: string): void {
+    this.onSetFilter(raw, 'tree');
+  }
+  /** 侧栏读取当前过滤串（用于输入框回显与 message 展示）。 */
+  getSidebarFilterText(): string { return this.state.filter.raw || ''; }
+  /** 侧栏范围摘要（原型 side-scope：根目录 · 已选 N/M）。 */
+  getSidebarScopeText(): string {
+    const root = this.state.scopeRoot
+      ? (this.state.scopeRoot.split(/[\\/]/).filter(Boolean).pop() || this.state.scopeRoot)
+      : '工作区根目录';
+    const flat = this.state.flat;
+    const sel = flat.filter((f) => f.checked).length;
+    return `根目录 ${root} · 已选 ${sel}/${flat.length} 个文件`;
+  }
+  /** 0.2.10：打开面板时同时聚焦侧栏 TreeView（保证两个 view 一起出现）。 */
+  commandOpenPanelAndTree(): void {
+    void this.commandOpenPanel();
+    void vscode.commands.executeCommand('structeditFiles.focus');
+  }
 
   /** 0.2.5：每次重算/扫描后主动下发最新 diff，前端 S.diffs 始终跟随宿主 state。 */
   private postDiffs(): void {

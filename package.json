@@ -2,7 +2,7 @@
   "name": "replace-json-yaml-edit",
   "displayName": "Batch Replace for JSON & YAML",
   "description": "Batch replace values across JSON, YAML and any text files by path or regex - preview every diff in a visual panel, apply to hundreds of files with one undo.",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "publisher": "ghemail",
   "license": "MIT",
   "repository": {
@@ -60,7 +60,9 @@
     "onCommand:structedit.folderDeselect",
     "onCommand:structedit.treeOpenFile",
     "onCommand:structedit.treeCopyPath",
-    "onCommand:structedit.clearAll"
+    "onCommand:structedit.clearAll",
+    "onCommand:structedit.filterFiles",
+    "onCommand:structedit.clearFilter"
   ],
   "contributes": {
     "commands": [
@@ -127,6 +129,22 @@
       {
         "command": "structedit.clearAll",
         "title": "Batch Replace: Clear Selection"
+      },
+      {
+        "command": "structedit.filterFiles",
+        "title": "Batch Replace: Filter Files",
+        "icon": {
+          "light": "resources/filter.svg",
+          "dark": "resources/filter.svg"
+        }
+      },
+      {
+        "command": "structedit.clearFilter",
+        "title": "Batch Replace: Clear Filter",
+        "icon": {
+          "light": "resources/clear-filter.svg",
+          "dark": "resources/clear-filter.svg"
+        }
       }
     ],
     "menus": {
@@ -164,6 +182,16 @@
           "command": "structedit.clearAll",
           "when": "view == structeditFiles",
           "group": "navigation@4"
+        },
+        {
+          "command": "structedit.filterFiles",
+          "when": "view == structeditFiles",
+          "group": "navigation@0"
+        },
+        {
+          "command": "structedit.clearFilter",
+          "when": "view == structeditFiles && structedit.hasFilter",
+          "group": "navigation@00"
         }
       ],
       "view/item/context": [

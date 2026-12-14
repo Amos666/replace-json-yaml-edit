@@ -42,6 +42,14 @@ export class FileTreeProvider implements vscode.TreeDataProvider<FileTreeNode> {
     this.emitter.fire(undefined);
   }
 
+  /** 0.2.10：原型 side-scope 摘要 + side-note 注脚，由 extension 写入 TreeView。 */
+  getScopeDescription(): string {
+    return this.controller.getSidebarScopeText();
+  }
+  getFooterNote(): string {
+    return '文件夹勾选含子目录 · 筛选不移除已选 · 行尾「N 处」为预览命中数';
+  }
+
   getTreeItem(node: FileTreeNode): vscode.TreeItem {
     const item = new vscode.TreeItem(node.name,
       node.kind === 'dir'

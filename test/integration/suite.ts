@@ -161,6 +161,9 @@ test('0.2.7 恢复侧栏图标；主/备快捷键仍启动编辑器面板', asyn
   assert.ok(pkg.contributes?.viewsContainers, '应声明 activitybar 容器');
   assert.ok(pkg.contributes?.views, '应声明侧栏 TreeView');
   assert.ok(pkg.contributes?.menus?.['view/title'], '应有 view/title 菜单');
+  const vt = pkg.contributes?.menus?.['view/title'] as Array<{ command: string }> | undefined;
+  assert.ok(vt?.some((m) => m.command === 'structedit.filterFiles'),
+    'view/title 应有「过滤文件」按钮');
   const kbs = pkg.contributes?.keybindings ?? [];
   assert.equal(kbs.length, 3, `快捷键应为主键 + 备用键 + 一键回退，实际 ${kbs.length} 个`);
   assert.equal(kbs[0].command, 'structedit.openPanel');

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.10] - 2026-12-14
+
+TreeView 对齐原型侧栏；文件筛选全部归位到左侧 TreeView。
+
+### TreeView 对齐原型侧栏
+- 新增「过滤文件」按钮（view/title）：点击弹输入框，走 `controller.sidebarSetFilter()`，
+  复用宿主既有 `onSetFilter` 语义（与旧 Webview setFilter 同源）；另有「清除过滤」按钮。
+- `TreeView.description` 显示 side-scope 摘要（根目录 · 已选 N/M），
+  `TreeView.message` 显示 side-note 注脚，随重算刷新。
+- `structedit.openPanel` 改为同时 reveal Webview + focus TreeView，保证两个 view 一起打开。
+
+### Webview 移除文件筛选区
+- 删除 `#sec-scope` 整段（根目录 / 目标格式 / 过滤框 / 文件树 / 全选清空 / 高级筛选）。
+  生产 Webview 只剩：标题块 → 一级模式 tabs → 指令编辑区 → 结果预览 → 动作条。
+- 筛选文件全部在左侧 TreeView 完成；`renderScope`/`renderReview` 对缺失 DOM 做防御性 no-op，
+  消息协议保持不变，宿主仍是唯一真相。
+- 端到端测试用「测试专用 scope DOM shim」继续经 Webview 消息协议驱动宿主；生产 HTML 不含筛选 UI。
+
+### 测试
+- 单测 139/139（新增「侧栏过滤 API + 生产无筛选区」专项）；真实 VS Code 集成 8/8；
+  headless Chrome 核验生产 Webview 无筛选区、无运行时错误。
 ## [0.2.9] - 2026-12-13
 
 对齐 minimax 原型（mode=structured&editor=expr&text=sed）剩余差距 + Webview 内部代码分层。
