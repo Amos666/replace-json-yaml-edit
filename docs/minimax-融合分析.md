@@ -427,3 +427,31 @@ export const rt = { flatByPath: ..., flatVersion: 0, visCache: ..., ... };
 ### 9.4 分层不变量
 - 本轮仍是**纯 UI 层改动**：`src/core`、`src/controllers`（除 `controller.ts` 暴露侧栏薄壳 API）、
   `src/shared/protocol.ts` 无业务逻辑改动；侧栏命令走既有 `onSetFilter`/`onSelect`。
+
+---
+
+## 10. 0.2.11：侧栏改为按原型 HTML 渲染的 WebviewView（推翻 §9 的原生 TreeView 路线）
+
+> 用户裁决（2026-12-15）：**左侧栏要和原型 HTML 直接对齐**——0.2.8~0.2.10 三轮只改
+> `TreeView.description` / `message`，视觉上「啥变化也没有」，判定为完全没改对。
+
+### 10.1 根因
+原生 TreeView 是 VS Code 原生控件，**承载不了**原型侧栏的自定义结构：
+root-bar 根目录下拉条、行内过滤条件框、自定义复选框样式、`N/M` 徽标、side-note 注脚。
+之前几轮只能在 description / message / TreeItem 上做有限文字调整，永远到不了原型的视觉效果。
+
+### 10.2 本轮改法
+- `structeditFiles` 从 tree view 改为 **WebviewView**（`registerWebviewViewProvider`），
+  HTML 按 `minimax/prototype/index.html` 的 `.sidebar` 结构 1:1 复刻：
+  root-bar → 行内过滤框（防抖 180ms）→ side-scope → 文件树（复选框 / 徽标 / 「N 处」/ 失败标 / 当前行高亮）→ side-note。
+- 文件夹 `⋯` 菜单在 Webview 内实现（原型 ctx-menu 结构）。
+- 颜色全部映射 VS Code 主题变量；视图名改「批量修改」（原生标题行即原型 side-head）。
+- 打开侧栏即同时打开 edit 区 Webview。
+
+### 10.3 边界（分层不变量不变）
+- 数据仍全部来自 controller 既有 sidebar API；勾选/过滤/根目录/打开文件全部委托
+  `sidebarSelect` / `sidebarSelectFolder` / `sidebarSetFilter` / `sidebarChooseRoot` /
+  `sidebarFocusFile` ——**零后端能力改动**（§7 消息集合不变）。
+- 删除 `treeView.ts`（原生 TreeDataProvider），由 `sidebarView.ts` 全量替代。
+- 回归专项：单测断言侧栏 HTML 含原型结构标记、extension 注册 WebviewView 而非 createTreeView，
+  防止再次退回「只改标题文字」的假对齐。

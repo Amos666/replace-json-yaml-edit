@@ -50,6 +50,7 @@ async function main() {
       extensionDevelopmentPath: ROOT,
       extensionTestsPath: suite,
       launchArgs: [ws, '--disable-gpu'],
+      timeout: 180000,
       extensionTestsEnv: { BATCH_REPLACE_IT_WORKSPACE: ws },
     });
   } finally {

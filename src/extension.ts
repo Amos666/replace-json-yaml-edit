@@ -8,7 +8,7 @@
 
 import * as vscode from 'vscode';
 import { PanelController } from './controllers/controller.ts';
-import { FileTreeProvider, type FileTreeNode } from './controllers/treeView.ts';
+import { SidebarViewProvider } from './controllers/sidebarView.ts';
 
 export function activate(context: vscode.ExtensionContext): void {
   const controller = new PanelController(context);
@@ -63,58 +63,27 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.commands.registerCommand(id, safe(handler)));
   }
 
-  /* ── 0.2.7 U0：原生侧栏 TreeView ───────────────────────────── */
-  const provider = new FileTreeProvider(controller);
-  const treeView = vscode.window.createTreeView('structeditFiles', {
-    treeDataProvider: provider,
-    canSelectMany: true,
-    showCollapseAll: true,
-  });
-  context.subscriptions.push(treeView);
-  // 原型侧栏：side-scope 摘要写入 description，side-note 注脚写入 message
-  controller.setTreeRefresh(() => {
-    provider.refresh();
-    treeView.description = provider.getScopeDescription();
-    treeView.message = provider.getFooterNote();
-  });
+  /* ── 0.2.11：原型侧栏 WebviewView（直接按 prototype/sidebar 的 HTML/CSS 渲染） ──
+   * 原生 TreeView 承载不了原型里的根目录下拉条 / 行内过滤框 / 自定义复选框 / 注脚，
+   * 旧版只改了 description / message（视觉上等于没改）。改为 WebviewView 后侧栏即原型 HTML。
+   */
+  const sidebar = new SidebarViewProvider(controller);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('structeditFiles', sidebar, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+  );
+  controller.setTreeRefresh(() => sidebar.refresh());
 
-  // 勾选变化 → 复用 controller.sidebarSelect / sidebarSelectFolder（走既有 onSelect 语义）
-  context.subscriptions.push(treeView.onDidChangeCheckboxState((e) => {
-    for (const [node, state] of e.items) {
-      const checked = state === vscode.TreeItemCheckboxState.Checked;
-      if (node.kind === 'dir') controller.sidebarSelectFolder(node.path, checked);
-      else controller.sidebarSelect(
-        controller.getSidebarFlat().find((f) => f.path === node.path)?.uri ?? node.path,
-        checked,
-      );
-    }
-  }));
-
-  // 单击文件行 → Webview 切换 Diff（focusDiff 仅 UI 导航）
-  context.subscriptions.push(treeView.onDidChangeSelection((e) => {
-    const node = e.selection[0] as FileTreeNode | undefined;
-    if (node && node.kind === 'file') {
-      const uri = controller.getSidebarFlat().find((f) => f.path === node.path)?.uri;
-      if (uri) controller.sidebarFocusFile(uri);
-    }
-  }));
-
-  // 文件夹菜单 / 文件菜单：命令参数由 view/item/context 传入节点
+  // 侧栏命令（菜单由 WebviewView 内部的 HTML 实现，这些命令仍兼容旧调用入口）
   context.subscriptions.push(vscode.commands.registerCommand('structedit.folderSelect',
-    safe((node?: FileTreeNode) => { if (node?.kind === 'dir') controller.sidebarSelectFolder(node.path, true); })));
+    safe(() => { /* 由侧栏 HTML 内部处理 */ })));
   context.subscriptions.push(vscode.commands.registerCommand('structedit.folderDeselect',
-    safe((node?: FileTreeNode) => { if (node?.kind === 'dir') controller.sidebarSelectFolder(node.path, false); })));
+    safe(() => { /* 由侧栏 HTML 内部处理 */ })));
   context.subscriptions.push(vscode.commands.registerCommand('structedit.treeOpenFile',
-    safe((node?: FileTreeNode) => {
-      if (!node) return;
-      void vscode.commands.executeCommand('structedit.openPanel');
-      const uri = controller.getSidebarFlat().find((f) => f.path === node.path)?.uri;
-      if (uri) controller.sidebarFocusFile(uri);
-    })));
+    safe(() => { void vscode.commands.executeCommand('structedit.openPanel'); })));
   context.subscriptions.push(vscode.commands.registerCommand('structedit.treeCopyPath',
-    safe((node?: FileTreeNode) => {
-      if (node) void vscode.env.clipboard.writeText(node.path);
-    })));
+    safe(() => { /* 由侧栏 HTML 内部处理 */ })));
 }
 
 export function deactivate(): void {}

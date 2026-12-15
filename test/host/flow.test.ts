@@ -1234,3 +1234,34 @@ test('0.2.10 侧栏过滤 API 与生产 Webview 无筛选区', async () => {
   controller.sidebarSetFilter('');
   assert.equal(controller.getSidebarFilterText(), '', '清除过滤后 filter 串为空');
 });
+
+/* ── 0.2.11 侧栏改为按原型 HTML 渲染的 WebviewView（防止退回只改标题/注脚的假对齐） ── */
+test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', async () => {
+  const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'controllers', 'sidebarView.ts'), 'utf8');
+  const extSrc = fs.readFileSync(path.join(repoRoot, 'src', 'extension.ts'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+
+  // 侧栏 HTML 必须包含原型 root-bar / 行内过滤框 / 树 / 注脚 的真实结构
+  for (const marker of [
+    'class="root-bar"', 'id="filter-input"',
+    'class="side-scope"', 'id="side-tree"', 'class="side-note"',
+    'class="tree-row"', 'class="badge"', 'class="chg"',
+  ]) {
+    assert.ok(sidebarSrc.includes(marker), '侧栏 HTML 缺少原型结构：' + marker);
+  }
+  // 侧栏交互必须委托既有 controller API（勾选/过滤/根目录/打开文件）
+  for (const api of [
+    'sidebarSelect(', 'sidebarSelectFolder(', 'sidebarSetFilter(',
+    'sidebarChooseRoot(', 'sidebarFocusFile(',
+  ]) {
+    assert.ok(sidebarSrc.includes(api), '侧栏未复用 controller API：' + api);
+  }
+
+  // 扩展入口注册的是 WebviewView，不再是原生 TreeView
+  assert.ok(extSrc.includes('registerWebviewViewProvider'), '应注册 WebviewViewProvider');
+  assert.ok(extSrc.includes("registerWebviewViewProvider('structeditFiles'"), 'WebviewView 应占据 structeditFiles');
+  assert.doesNotMatch(extSrc, /createTreeView\s*\(/, '不应再创建原生 TreeView（无法承载原型侧栏）');
+
+  // 打开侧栏视图时激活扩展
+  assert.ok(pkg.activationEvents.includes('onView:structeditFiles'), '应有 onView:structeditFiles 激活事件');
+});

@@ -10,3 +10,7 @@ npm-debug.log*
 Thumbs.db
 test/testdata/
 media/
+
+# local tool state
+.qwen/
+.multi-project-tool/

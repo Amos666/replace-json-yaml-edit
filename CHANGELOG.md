@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.2.11] - 2026-12-15
+
+左侧栏改为**按原型 HTML 直接渲染的 WebviewView**，替换原生 TreeView。
+
+### 为什么替换
+- 0.2.7~0.2.10 一直用原生 TreeView「对齐」原型侧栏，但原生树承载不了原型里的
+  根目录下拉条（root-bar）、行内过滤条件框、自定义复选框 / 徽标 / 注脚——
+  之前几轮只改了 `TreeView.description` / `message` 文本，视觉上等于没改（用户反馈「啥变化也没有」）。
+- 本版将 `structeditFiles` 改为 WebviewView，侧栏 HTML 按
+  `minimax/prototype/index.html` 的 `.sidebar` 结构 1:1 复刻。
+
+### 侧栏（WebviewView）
+- 结构对齐原型：root-bar（根目录下拉条 + 更换按钮）→ 行内过滤条件框（防抖 180ms）→
+  side-scope 摘要 → 文件树（复选框 / 文件夹 `N/M` 徽标 / 行尾「N 处」/ 失败标 / 当前行高亮）→ side-note 注脚。
+- 文件夹行悬停出现 `⋯` 菜单：设为根目录 / 仅选中此文件夹 / 取消选择此文件夹 / 复制相对路径 / 刷新 / 清空勾选。
+- 颜色全部映射 VS Code 主题变量（暗色 / 亮色 / 高对比度自适应）。
+- 打开侧栏（活动栏图标）即同时打开 edit 区 Webview（`resolveWebviewView` 内触发）。
+
+### 边界
+- 仍是纯 UI 层：数据全部来自 controller 既有 sidebar API（`getSidebarNodes` /
+  `getSidebarFlat` / `getSidebarScopeText` / `getSidebarFilterText`），
+  勾选 / 过滤 / 根目录 / 打开文件全部委托 `sidebarSelect` / `sidebarSelectFolder` /
+  `sidebarSetFilter` / `sidebarChooseRoot` / `sidebarFocusFile`，零后端能力改动。
+- `package.json` 视图名改为「批量修改」；新增 `onView:structeditFiles` 激活事件；
+  `view/item/context` 菜单由 Webview 内部 HTML 菜单替代（命令入口保留兼容）。
+
+### 测试
+- 单测 140/140（新增「侧栏 WebviewView 按原型 HTML 渲染」回归专项，
+  防止退回只改标题/注脚的假对齐）；Webview 脚本 JSDOM 冒烟（渲染 / 勾选 / focusFile）。
+
 ## [0.2.10] - 2026-12-14
 
 TreeView 对齐原型侧栏；文件筛选全部归位到左侧 TreeView。
