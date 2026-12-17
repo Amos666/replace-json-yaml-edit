@@ -9,6 +9,8 @@ export interface TextPlanResult {
   patches: MinimalPatch[];
   skipReason?: string;
   warnings?: string[];
+  /** 单条指令规划失败（如非法正则），其余指令照常产出补丁。 */
+  errors?: string[];
 }
 
 interface LineSpan {
@@ -65,6 +67,7 @@ export function planText(
   const lines = splitLines(text);
   const patches: MinimalPatch[] = [];
   const warnings: string[] = [];
+  const errors: string[] = [];
   let count = 0;
 
   for (const ins of instructions) {
@@ -73,60 +76,68 @@ export function planText(
     if (!(ins.pattern ?? '').length) continue;
     const risky = isCatastrophic(ins.pattern);
 
-    if (ins.textOp === 'replace') {
-      const re = new RegExp(ins.pattern ?? '', ins.flags ?? '');
-      const replaceRe = new RegExp(ins.pattern ?? '', ins.flags ?? '');
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(text)) !== null) {
-        if (count >= maxMatches) {
-          warnings.push('命中数超过上限，已截断');
-          break;
+    try {
+      if (ins.textOp === 'replace') {
+        const re = new RegExp(ins.pattern ?? '', ins.flags ?? '');
+        const replaceRe = new RegExp(ins.pattern ?? '', ins.flags ?? '');
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text)) !== null) {
+          if (count >= maxMatches) {
+            warnings.push('命中数超过上限，已截断');
+            break;
+          }
+          const start = m.index;
+          const end = start + m[0].length;
+          const match: Match = {
+            instructionId: ins.id,
+            engine: 'text',
+            range: { start, end },
+            oldValue: m[0].slice(0, 120),
+            line: lineOf(lines, start),
+            ...(risky ? { risky: 'catastrophic' as const } : {}),
+          };
+          patches.push({
+            match,
+            start,
+            end,
+            newText: m[0].replace(replaceRe, ins.replacement ?? ''),
+          });
+          count += 1;
+          if (!re.global) break;
+          if (m[0].length === 0) re.lastIndex += 1; // 避免零宽匹配死循环
         }
-        const start = m.index;
-        const end = start + m[0].length;
-        const match: Match = {
-          instructionId: ins.id,
-          engine: 'text',
-          range: { start, end },
-          oldValue: m[0].slice(0, 120),
-          line: lineOf(lines, start),
-          ...(risky ? { risky: 'catastrophic' as const } : {}),
-        };
-        patches.push({
-          match,
-          start,
-          end,
-          newText: m[0].replace(replaceRe, ins.replacement ?? ''),
-        });
-        count += 1;
-        if (!re.global) break;
-        if (m[0].length === 0) re.lastIndex += 1; // 避免零宽匹配死循环
-      }
-    } else if (ins.textOp === 'deleteLine') {
-      const baseFlags = ins.flags ?? '';
-      const flags = baseFlags.includes('m') ? baseFlags : `${baseFlags}m`;
-      const re = new RegExp(ins.pattern ?? '', flags);
-      for (const line of lines) {
-        if (count >= maxMatches) {
-          warnings.push('命中数超过上限，已截断');
-          break;
+      } else if (ins.textOp === 'deleteLine') {
+        const baseFlags = ins.flags ?? '';
+        const flags = baseFlags.includes('m') ? baseFlags : `${baseFlags}m`;
+        const re = new RegExp(ins.pattern ?? '', flags);
+        for (const line of lines) {
+          if (count >= maxMatches) {
+            warnings.push('命中数超过上限，已截断');
+            break;
+          }
+          const lineText = text.slice(line.start, line.contentEnd);
+          re.lastIndex = 0;
+          if (!re.test(lineText)) continue;
+          const match: Match = {
+            instructionId: ins.id,
+            engine: 'text',
+            range: { start: line.start, end: line.end },
+            oldValue: lineText.slice(0, 120),
+            line: lineOf(lines, line.start),
+            ...(risky ? { risky: 'catastrophic' as const } : {}),
+          };
+          patches.push({ match, start: line.start, end: line.end, newText: '' });
+          count += 1;
         }
-        const lineText = text.slice(line.start, line.contentEnd);
-        re.lastIndex = 0;
-        if (!re.test(lineText)) continue;
-        const match: Match = {
-          instructionId: ins.id,
-          engine: 'text',
-          range: { start: line.start, end: line.end },
-          oldValue: lineText.slice(0, 120),
-          line: lineOf(lines, line.start),
-          ...(risky ? { risky: 'catastrophic' as const } : {}),
-        };
-        patches.push({ match, start: line.start, end: line.end, newText: '' });
-        count += 1;
       }
+    } catch (e) {
+      errors.push(`指令 ${ins.id} 规划失败：${(e as Error).message}（已跳过）`);
     }
   }
 
-  return { patches, ...(warnings.length ? { warnings } : {}) };
+  return {
+    patches,
+    ...(warnings.length ? { warnings } : {}),
+    ...(errors.length ? { errors } : {}),
+  };
 }

@@ -282,7 +282,7 @@ export function planYaml(text: string, instructions: Instruction[]): StructPlanR
   const patches: MinimalPatch[] = [];
   const insertPatches = new Set<MinimalPatch>();
   for (const ins of instructions) {
-    if (ins.engine !== 'structured' || ins.format !== 'yaml' || !ins.path) continue;
+    if (ins.engine !== 'structured' || !ins.path) continue;
     const tokens = compilePath(ins.path);
 
     for (let di = 0; di < docs.length; di += 1) {

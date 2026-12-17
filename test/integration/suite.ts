@@ -70,8 +70,8 @@ async function spyFindFiles<T>(fn: (calls: FindFilesCall[]) => Promise<T>): Prom
 /** §10.5 混合会话指令：YAML set + JSON set + sed custom + sed all deleteLine */
 function mixedInstructions(): Instruction[] {
   return [
-    { id: 'y', enabled: true, engine: 'structured', format: 'yaml', fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'set', path: '$.image', value: 'new:v2', valueType: 'string' },
-    { id: 'j', enabled: true, engine: 'structured', format: 'json', fileScope: { mode: 'fixed', format: 'json' }, kind: 'set', path: '$.version', value: '2', valueType: 'string' },
+    { id: 'y', enabled: true, engine: 'structured', fileScope: { mode: 'structured' }, kind: 'set', path: '$.image', value: 'new:v2', valueType: 'string' },
+    { id: 'j', enabled: true, engine: 'structured', fileScope: { mode: 'structured' }, kind: 'set', path: '$.version', value: '2', valueType: 'string' },
     { id: 's1', enabled: true, engine: 'text', fileScope: { mode: 'custom', include: ['sh', 'md'] }, textOp: 'replace', pattern: 'old:v1', replacement: 'new:v2', flags: 'g' },
     { id: 's2', enabled: true, engine: 'text', fileScope: { mode: 'all' }, textOp: 'deleteLine', pattern: '^\\s*#\\s*TODO', flags: '' },
   ];
@@ -237,7 +237,7 @@ test('§10.5 多文件 WorkspaceEdit：git diff 仅目标行，一次 Ctrl+Z 全
   }
 });
 
-test('§10.5 补例：混合会话中每种文件只被其 fileScope 命中的指令改动', async () => {
+test('§10.5 补例：混合会话中结构化指令按扩展名选解析器，文本指令按 fileScope 命中', async () => {
   const files = TARGETS.map(rel => ({
     uri: rel,
     name: rel.split('/').pop() ?? rel,
@@ -255,8 +255,9 @@ test('§10.5 补例：混合会话中每种文件只被其 fileScope 命中的�
   const jsonPlan = byUri.get('config/app.json');
   const yamlPlan = byUri.get('config/app.yaml');
   assert.ok(jsonPlan && yamlPlan);
-  assert.equal(jsonPlan.patches.length, 1, 'JSON file must only get the JSON instruction');
-  assert.equal(yamlPlan.patches.length, 1, 'YAML file must only get the YAML instruction');
+  // 两条结构化指令对 JSON/YAML 都适用，只有路径命中的那条产出补丁
+  assert.equal(jsonPlan.patches.length, 1, 'JSON 文件应只被 $.version 指令改动');
+  assert.equal(yamlPlan.patches.length, 1, 'YAML 文件应只被 $.image 指令改动');
 });
 
 test('§10.5 应用即全部保存 + 一键回退落盘还原（0.1.5）', async () => {
@@ -266,9 +267,9 @@ test('§10.5 应用即全部保存 + 一键回退落盘还原（0.1.5）', async
   writeFileSync(uri.fsPath, original, 'utf8');
 
   const ins: Instruction[] = [
-    { id: 'set', enabled: true, engine: 'structured', format: 'yaml', fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'set', path: '$.image', value: 'new:v2', valueType: 'string' },
-    { id: 'del', enabled: true, engine: 'structured', format: 'yaml', fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'delete', path: '$.config' },
-    { id: 'ins', enabled: true, engine: 'structured', format: 'yaml', fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'insert', path: '$.added', value: '42', valueType: 'number' },
+    { id: 'set', enabled: true, engine: 'structured', fileScope: { mode: 'structured' }, kind: 'set', path: '$.image', value: 'new:v2', valueType: 'string' },
+    { id: 'del', enabled: true, engine: 'structured', fileScope: { mode: 'structured' }, kind: 'delete', path: '$.config' },
+    { id: 'ins', enabled: true, engine: 'structured', fileScope: { mode: 'structured' }, kind: 'insert', path: '$.added', value: '42', valueType: 'number' },
   ];
   const plan = planFile(original, rel, ins);
   assert.equal(plan.patches.length, 3, `应有 3 处补丁，实际 ${plan.patches.length}`);
@@ -313,7 +314,7 @@ test('0.2.5 应用字节写入不在编辑区打开被改文件', async () => {
     uri: uriStr, relPath: rel, name: rel.split('/').pop()!, ext: 'json',
     applicable: true, instructionCount: 1, changeCount: 1, checked: true,
     hitRanges: [], hash: hashText(original),
-    patches: planFile(original, rel, [{ id: 's', enabled: true, engine: 'structured', format: 'json', kind: 'set', path: '$.a', value: '2', valueType: 'number', fileScope: { mode: 'fixed', format: 'json' } }]).patches,
+    patches: planFile(original, rel, [{ id: 's', enabled: true, engine: 'structured', kind: 'set', path: '$.a', value: '2', valueType: 'number', fileScope: { mode: 'structured' } }]).patches,
     parseErrors: [], conflictIds: [], scanned: true,
   });
   const cfg: HostConfig = { maxMatches: 2000, maxFileSizeMB: 5, maxFiles: 5000, defaultExclude: [] };

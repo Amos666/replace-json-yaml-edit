@@ -97,17 +97,22 @@ let lastTriPath = null;
  * 并按三个开关推导 flags：
  *   区分大小写（默认开）→ 无 i；全字匹配 → 加 \b 包裹；仅首次 → 无 g
  * 翻译后仍是普通 text 指令，宿主与 core 完全不感知「字面量」这一层。
+ *
+ * 文本模式一条指令一个面板：面板用 data-id 绑定指令；占位面板（data-id 为空）
+ * 在首次输入 / 切开关时创建指令，随后重绘并把焦点还给同一个字段。
  */
-function findLiteralIns() {
-  const lit = S.instructions.find(function (i) { return i.engine === 'text' && i.literal; });
-  if (lit) return lit;
-  // 「添加指令」在字面量子模式下创建的空指令未带 literal 标记 → 首次输入时收编它，
-  // 否则会残留一条空 pattern 指令（空表达式曾导致全量零宽命中/冲突标红）。
-  const empty = S.instructions.find(function (i) {
-    return i.engine === 'text' && !(i.pattern || '') && !(i.replacement || '') && !i.lineRange;
-  });
-  if (empty) empty.literal = true;
-  return empty;
+function panelIns(row) {
+  const id = row ? row.getAttribute('data-id') : '';
+  const ins = id ? S.instructions.find(function (i) { return i.id === id; }) : null;
+  if (ins) return { ins: ins, created: false };
+  const fresh = newInstruction('text');
+  S.instructions.push(fresh);
+  S.activeInstructionId = fresh.id;
+  return { ins: fresh, created: true };
+}
+function refocusPanel(insId, sel) {
+  const node = document.querySelector('[data-ins-row][data-id="' + insId + '"] ' + sel);
+  if (node) node.focus();
 }
 function escapeLiteral(s) {
   return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -222,7 +227,9 @@ export function onClick(e) {
       renderInstructions(); renderScopePreserve(); break;
     case 'add-ins': {
       const ins = newInstruction(); S.instructions.push(ins); S.activeInstructionId = ins.id;
-      commitInstructions(true); renderInstructions(); renderWizard(); announce('已添加指令'); break;
+      commitInstructions(true); renderInstructions(); renderWizard(); announce('已添加指令');
+      refocusPanel(ins.id, '[data-ins-field="literalFind"], [data-ins-field="sedPattern"], .ins-path');
+      break;
     }
     case 'del-ins': {
       const id = t.getAttribute('data-id');
@@ -247,37 +254,41 @@ export function onClick(e) {
     case 'toggle-lit-case':
     case 'toggle-lit-word':
     case 'toggle-lit-first': {
-      // 0.2.9：字面量面板的三个开关 → 重新计算该指令的正则与 flags
-      const lit = findLiteralIns();
-      if (!lit) break;
-      if (t.getAttribute('data-action') === 'toggle-lit-case') lit.litCaseSensitive = !(lit.litCaseSensitive !== false);
-      else if (t.getAttribute('data-action') === 'toggle-lit-word') lit.litWholeWord = !(lit.litWholeWord === true);
+      // 0.2.9：字面量面板的三个开关 → 重新计算该面板指令的正则与 flags
+      const row = t.closest('[data-ins-row]'); if (!row) break;
+      const got = panelIns(row);
+      const lit = got.ins;
+      if (a === 'toggle-lit-case') lit.litCaseSensitive = !(lit.litCaseSensitive !== false);
+      else if (a === 'toggle-lit-word') lit.litWholeWord = !(lit.litWholeWord === true);
       else lit.litFirstOnly = !(lit.litFirstOnly === true);
       applyLiteralToInstruction(lit);
-      commitInstructions(true); renderInstructions(); break;
+      commitInstructions(true); renderInstructions();
+      refocusPanel(lit.id, '[data-action="' + a + '"]');
+      break;
     }
     case 'load-example': {
       // 0.2.8：载入示例脚本（原型「载入示例…」），仅当当前无脚本或用户确认时覆盖
       const eng = curEngine();
       const sample = eng === 'text'
-        ? '# sed 表达式（每行一条）\ns/^(\\s*timeout:\\s*).*/\\1timeout: 45/'
-        : '# 修改表达式（yq v4 子集）\n.service.timeout = 45\n.service.retries = 3\ndel(.service.legacyMode)';
+        ? { pattern: '^(\\s*timeout:\\s*).*$', replacement: '$1timeout: 45' }
+        : { script: '# 修改表达式（yq v4 子集）\n.service.timeout = 45\n.service.retries = 3\ndel(.service.legacyMode)' };
       const apply = function () {
         if (eng === 'text') {
-          // 文本模式：填入第一条文本指令的 pattern（若不存在则新增）
-          let ti = S.instructions.find(function (i) { return i.engine === 'text'; });
+          // 文本模式：示例是 JS 正则，落到 sed 子模式的指令（没有则新增）
+          S.textSubMode = 'sed'; persist();
+          let ti = S.instructions.find(function (i) { return i.engine === 'text' && !i.literal; });
           if (!ti) { ti = newInstruction('text'); S.instructions.push(ti); }
-          ti.kind = 'replace'; ti.pattern = sample.split('\n').filter(function (l) { return l && l.charAt(0) !== '#'; }).join('\n');
+          ti.textOp = 'replace'; ti.pattern = sample.pattern; ti.replacement = sample.replacement;
         } else {
           let yq = S.instructions.find(function (i) { return i.yqScript !== undefined; });
           if (!yq) { yq = newInstruction('structured'); yq.yqScript = ''; S.instructions.push(yq); }
-          yq.yqScript = sample;
+          yq.yqScript = sample.script;
           S.insSubMode = 'expr';
         }
         commitInstructions(true); renderInstructions(); toast('已载入示例，可按需修改');
       };
       const hasContent = eng === 'text'
-        ? S.instructions.some(function (i) { return i.engine === 'text' && i.pattern; })
+        ? S.instructions.some(function (i) { return i.engine === 'text' && !i.literal && i.pattern; })
         : S.instructions.some(function (i) { return i.yqScript && i.yqScript.trim(); });
       if (hasContent) showConfirm('载入示例', '<p>载入示例会覆盖当前表达式 / 替换内容，确定继续？</p>', apply);
       else apply();
@@ -322,12 +333,6 @@ export function onClick(e) {
       ins.when.splice(idx, 1);
       if (!ins.when.length) ins.when = undefined;
       commitInstructions(true); renderInstructions(); break;
-    }
-    case 'ins-format': {
-      const id = t.getAttribute('data-id'), fmt = t.getAttribute('data-format');
-      const ins = S.instructions.find(function (i) { return i.id === id; }); if (!ins) return;
-      ins.format = fmt; ins.fileScope = { mode: 'fixed', format: fmt };
-      sendScope(ins); commitInstructions(true); renderInstructions(); break;
     }
     case 'ins-scope-mode': {
       const id = t.getAttribute('data-id'), mode = t.getAttribute('data-mode');
@@ -557,54 +562,46 @@ export function onInput(e) {
     const field = t.getAttribute('data-ins-field');
     if (field === 'literalFind' || field === 'literalReplace') {
       // 0.2.9：字面量面板输入 → 翻译为引擎指令（pattern/flags/replacement）
-      let lit = findLiteralIns();
-      if (!lit) {
-        lit = newInstruction();
-        lit.engine = 'text';
-        lit.literal = true;
-        lit.textOp = 'replace';
-        lit.litCaseSensitive = true;
-        lit.litWholeWord = false;
-        lit.litFirstOnly = false;
-        lit.litFind = '';
-        lit.litReplace = '';
-        S.instructions.push(lit);
-      }
+      const row = t.closest('[data-ins-row]'); if (!row) return;
+      const got = panelIns(row);
+      const lit = got.ins;
       if (field === 'literalFind') lit.litFind = t.value;
       else lit.litReplace = t.value;
       applyLiteralToInstruction(lit);
       commitInstructions();
+      if (got.created) { renderInstructions(); refocusPanel(lit.id, '[data-ins-field="' + field + '"]'); }
       return;
     }
-    if (field === 'sedPattern') {
-      // 0.2.9：sed 子模式 → 文本指令的 pattern（每行一条）
-      let sed = S.instructions.find(function (i) { return i.engine === 'text' && !i.literal; });
-      if (!sed) {
-        sed = newInstruction();
-        sed.engine = 'text';
-        sed.textOp = 'replace';
-        S.instructions.push(sed);
+    if (field === 'sedPattern' || field === 'sedReplacement') {
+      // 0.2.9：sed 子模式 → 该面板指令的 pattern / replacement
+      const row = t.closest('[data-ins-row]'); if (!row) return;
+      const got = panelIns(row);
+      const sed = got.ins;
+      if (field === 'sedPattern') {
+        sed.pattern = t.value;
+        const hl = row.querySelector('[data-sed-hl]'); if (hl) hl.textContent = t.value;
+        const gut = row.querySelector('.big-code .gutter');
+        if (gut) gut.innerHTML = String(t.value || '').split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
+        t.style.height = (Math.max(3, String(t.value || '').split('\n').length) * 1.55) + 'em';
+      } else {
+        sed.replacement = t.value;
       }
-      sed.pattern = t.value;
-      sed.replacement = sed.replacement || '';
-      const hl = el('sed-hl'); if (hl) hl.textContent = t.value;
-      const gut = document.querySelector('.big-code .gutter');
-      if (gut) gut.innerHTML = String(t.value || '').split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
-      t.style.height = (Math.max(3, String(t.value || '').split('\n').length) * 1.55) + 'em';
       commitInstructions();
+      if (got.created) { renderInstructions(); refocusPanel(sed.id, '[data-ins-field="' + field + '"]'); }
       return;
     }
     if (field === 'yqScript') {
       let yq = S.instructions.find(function (i) { return i.yqScript !== undefined; });
       if (!yq) {
-        yq = { id: uid(), enabled: true, engine: 'structured', format: 'yaml',
-          fileScope: { mode: 'fixed', format: 'yaml' }, kind: 'set', path: '', yqScript: '' };
+        yq = newInstruction('structured');
+        yq.yqScript = '';
         S.instructions.push(yq);
       }
       yq.yqScript = t.value;
       // UI 视图层：同步高亮影子层与行号（纯渲染，不改数据语义）
-      const hl = el('yq-hl'); if (hl) hl.innerHTML = yqHighlight(t.value);
-      const gut = document.querySelector('.big-code .gutter');
+      const area = t.closest('.expr-area');
+      const hl = area ? area.querySelector('.code-hl') : null; if (hl) hl.innerHTML = yqHighlight(t.value);
+      const gut = area ? area.querySelector('.big-code .gutter') : null;
       const nLines = String(t.value || '').split('\n').length;
       if (gut) gut.innerHTML = String(t.value || '').split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
       t.style.height = (Math.max(3, nLines) * 1.55) + 'em';
@@ -653,9 +650,12 @@ export function onChange(e) {
     return;
   }
   if (t.matches && t.matches('[data-ins-field]')) {
+    const field = t.getAttribute('data-ins-field');
+    // 面板字段（字面量 / sed / yq）已在 onInput 里翻译并提交，change 不再回写
+    if (field === 'literalFind' || field === 'literalReplace' || field === 'sedPattern' ||
+        field === 'sedReplacement' || field === 'yqScript') return;
     const row = t.closest('[data-ins-row]'); if (!row) return;
     const ins = S.instructions.find(function (i) { return i.id === row.getAttribute('data-id'); }); if (!ins) return;
-    const field = t.getAttribute('data-ins-field');
     ins[field] = (field === 'enabled') ? t.checked : (field === 'strict' ? t.value === '1' : t.value);
     commitInstructions(true);
     renderInstructions();
@@ -664,7 +664,8 @@ export function onChange(e) {
 
 export function onFocusIn(e) {
   const row = e.target.closest && e.target.closest('[data-ins-row]');
-  if (row) { S.activeInstructionId = row.getAttribute('data-id'); persist(); }
+  const id = row ? row.getAttribute('data-id') : '';
+  if (id) { S.activeInstructionId = id; persist(); }
 }
 
 function handleTreeKey(e, row) {

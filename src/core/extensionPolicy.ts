@@ -1,4 +1,4 @@
-import { FIXED_EXTS } from './types.ts';
+import { FIXED_EXTS, STRUCTURED_EXTS } from './types.ts';
 import type { FileScope, Instruction } from './types.ts';
 
 function escapeRegExp(ch: string): string {
@@ -46,6 +46,14 @@ function extEquals(entry: string, ext: string): boolean {
   return entry.toLowerCase() === ext;
 }
 
+/** 结构化文件按扩展名决定解析器；非结构化后缀返回 null。 */
+export function structuredFormatOf(nameOrPath: string): 'json' | 'yaml' | null {
+  const ext = extOf(nameOrPath);
+  if ((FIXED_EXTS.json as readonly string[]).includes(ext)) return 'json';
+  if ((FIXED_EXTS.yaml as readonly string[]).includes(ext)) return 'yaml';
+  return null;
+}
+
 /** 'min.js' 之类的条目也应命中 'app.min.js' */
 function nameEndsWithEntry(name: string, entry: string): boolean {
   if (!entry.includes('.') || entry.includes('*') || entry.includes('?')) return false;
@@ -62,8 +70,8 @@ function customHit(name: string, entry: string): boolean {
 
 /** §6.1 matchScope 伪代码；exclude 优先级高于 include，空 include = 全部 */
 export function matchScope(file: { path: string; name: string }, scope: FileScope): boolean {
-  if (scope.mode === 'fixed') {
-    return (FIXED_EXTS[scope.format] as readonly string[]).includes(extOf(file.name));
+  if (scope.mode === 'structured') {
+    return STRUCTURED_EXTS.includes(extOf(file.name));
   }
   if (scope.mode === 'all') return true;
 
@@ -83,8 +91,8 @@ export function candidateExtensions(instructions: Instruction[]): Set<string> | 
     if (!ins.enabled) continue;
     const scope = ins.fileScope;
     if (scope.mode === 'all') return 'all';
-    if (scope.mode === 'fixed') {
-      for (const e of FIXED_EXTS[scope.format]) set.add(e);
+    if (scope.mode === 'structured') {
+      for (const e of STRUCTURED_EXTS) set.add(e);
     } else {
       for (const e of scope.include ?? []) set.add(e.replace(/^\*\./, '').toLowerCase());
     }
@@ -92,10 +100,10 @@ export function candidateExtensions(instructions: Instruction[]): Set<string> | 
   return set;
 }
 
-// §10.7 scopeToGlob：fixed 生成固定扩展名 glob；custom 生成自定义 glob；all 不加扩展名约束
+// §10.7 scopeToGlob：structured 生成结构化扩展名 glob；custom 生成自定义 glob；all 不加扩展名约束
 export function scopeToGlob(scope: FileScope): string[] {
-  if (scope.mode === 'fixed') {
-    return [`**/*.{${FIXED_EXTS[scope.format].join(',')}}`];
+  if (scope.mode === 'structured') {
+    return [`**/*.{${STRUCTURED_EXTS.join(',')}}`];
   }
   if (scope.mode === 'all') return [];
 
@@ -108,13 +116,12 @@ export function scopeToGlob(scope: FileScope): string[] {
   return globs;
 }
 
-/** §10.7 format 与 fileScope.mode === 'fixed' 一致性校验（不一致报错，不静默） */
+/** §10.7 引擎与 fileScope 一致性校验（不一致报错，不静默） */
 export function validateInstruction(ins: Instruction): string | null {
   if (ins.engine === 'structured') {
-    if (ins.fileScope.mode !== 'fixed') return '结构化指令的 fileScope 必须为 fixed。';
-    if (ins.format !== ins.fileScope.format) return 'format 与 fileScope.format 不一致。';
-  } else if (ins.fileScope.mode === 'fixed') {
-    return '文本指令不能使用 fixed 扩展名策略。';
+    if (ins.fileScope.mode !== 'structured') return '结构化指令的 fileScope 必须为 structured。';
+  } else if (ins.fileScope.mode === 'structured') {
+    return '文本指令不能使用 structured 扩展名策略。';
   }
   return null;
 }

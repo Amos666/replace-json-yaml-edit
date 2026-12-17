@@ -155,11 +155,10 @@ export function normalizeSelection(s) {
 export function normalizeIns(i) {
   const o = Object.assign({ id: uid(), enabled: true, engine: 'structured', fileScope: null }, i || {});
   if (!o.id) o.id = uid();
-  if (!o.fileScope) {
-    o.fileScope = o.engine === 'structured'
-      ? { mode: 'fixed', format: o.format || 'json' }
-      : { mode: 'all' };
-  }
+  delete o.format;
+  // 结构化指令不区分 JSON/YAML：解析器按文件扩展名选，用户勾选哪些结构化文件就改哪些
+  if (o.engine === 'structured') o.fileScope = { mode: 'structured' };
+  else if (!o.fileScope || o.fileScope.mode !== 'all' && o.fileScope.mode !== 'custom') o.fileScope = { mode: 'all' };
   return o;
 }
 
@@ -172,7 +171,7 @@ export function policyScope() {
 
 export function scopeText(fs) {
   fs = fs || { mode: 'all' };
-  if (fs.mode === 'fixed') return fs.format === 'yaml' ? '*.yaml, *.yml' : '*.json, *.jsonc';
+  if (fs.mode === 'structured') return '*.json, *.jsonc, *.yaml, *.yml';
   if (fs.mode === 'all') return '全部类型';
   const inc = fs.include || [], exc = fs.exclude || [];
   return '自定义: ' + (inc.length ? inc.join(', ') : '（空=全部）') + (exc.length ? ' · 排除 ' + exc.join(', ') : '');

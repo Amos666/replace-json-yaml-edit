@@ -202,15 +202,9 @@ export function visibleFlat() {
  * 文本 sed 模式不限制（由扩展名策略面板另行管理）。 */
 
 function structuredWhitelist() {
-  // 「由目标格式固定」从只读面板搬到树上（0.1.7 反馈）：
-  // 结构化模式下 YAML 只认 .yaml/.yml，JSON 只认 .json/.jsonc；
-  // Sed / 文本模式不限制（可改任意类型）。
-  // 用 targetFormat 而非 candidateExtensions：后者在启用指令后会让
-  // findFiles 收窄到只剩白名单文件，规则反而永远看不到；而用户看到的
-  // 「其它后缀都能勾」正是发生在第 ① 步还没写指令的时候。
-  if (S.targetFormat === 'yaml') return ['yaml', 'yml'];
-  if (S.targetFormat === 'json') return ['json', 'jsonc'];
-  return null;
+  // 结构化规则不区分 JSON/YAML：四类结构化后缀都可勾选，其它后缀隐藏（文本 sed 模式不限制）。
+  if (S.targetFormat === 'sed') return null;
+  return ['json', 'jsonc', 'yaml', 'yml'];
 }
 
 export function whitelistText() {

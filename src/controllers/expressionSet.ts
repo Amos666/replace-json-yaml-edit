@@ -36,8 +36,8 @@ export interface NormalizedSet {
 /**
  * 归一化任意输入为规范 v3：
  * - version !== 3 或指令缺 fileScope → 兼容补齐并 upgraded=true（读入后一律升级写出）；
- * - 结构化：缺 format 默认 fixed/yaml 并提示；format 与 fixed 强制一致；
- * - 文本：缺 fileScope 默认 all；不允许 fixed（自动纠正）；
+ * - 结构化：fileScope 固定为 structured（不区分 JSON/YAML，解析器按文件扩展名选择）；
+ * - 文本：缺 fileScope 默认 all；不支持 fixed/structured（自动纠正为 all）；
  * - 校验 custom.include/exclude 为字符串数组、treeFilter.raw 为字符串。
  */
 export function normalizeExpressionSet(raw: unknown): NormalizedSet {
@@ -59,18 +59,14 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
     const enabled = r.enabled !== false;
 
     let fileScope: FileScope;
-    let format: 'json' | 'yaml' | undefined;
     const rs = r.fileScope && typeof r.fileScope === 'object'
       ? (r.fileScope as Record<string, unknown>) : null;
-    if (rs) {
+    if (engine === 'structured') {
+      // 结构化指令不区分 JSON/YAML：解析器按文件扩展名选择
+      fileScope = { mode: 'structured' };
+    } else if (rs) {
       const mode = asString(rs.mode);
-      if (mode === 'fixed') {
-        const f: 'json' | 'yaml' = rs.format === 'yaml' ? 'yaml' : 'json';
-        fileScope = { mode: 'fixed', format: f };
-        format = f;
-      } else if (mode === 'all') {
-        fileScope = { mode: 'all' };
-      } else {
+      if (mode === 'custom') {
         if (rs.include !== undefined && !Array.isArray(rs.include)) {
           warnings.push(`指令 ${id}：custom.include 应为字符串数组。`);
         }
@@ -82,34 +78,16 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
           include: asStringArray(rs.include),
           exclude: asStringArray(rs.exclude),
         };
+      } else {
+        if (mode !== 'all') {
+          warnings.push(`指令 ${id}：文本指令不支持 ${mode || '未知'} 扩展名策略，已改为 all。`);
+        }
+        fileScope = { mode: 'all' };
       }
     } else {
       // v1/v2 兼容：无 fileScope
       upgraded = true;
-      if (engine === 'structured') {
-        const f: 'json' | 'yaml' = r.format === 'json' ? 'json' : r.format === 'yaml' ? 'yaml' : 'yaml';
-        if (r.format !== 'json' && r.format !== 'yaml') {
-          warnings.push(`指令 ${id}：v1/v2 结构化指令缺少 format，已默认补齐 fixed/yaml。`);
-        }
-        fileScope = { mode: 'fixed', format: f };
-        format = f;
-      } else {
-        fileScope = { mode: 'all' };
-      }
-    }
-
-    if (engine === 'structured') {
-      if (fileScope.mode !== 'fixed') {
-        fileScope = { mode: 'fixed', format: format ?? 'yaml' };
-        warnings.push(`指令 ${id}：结构化指令 fileScope 必须为 fixed，已自动修正。`);
-      }
-      format = fileScope.format;
-    } else {
-      if (fileScope.mode === 'fixed') {
-        fileScope = { mode: 'all' };
-        warnings.push(`指令 ${id}：文本指令不能使用 fixed 扩展名策略，已改为 all。`);
-      }
-      format = undefined;
+      fileScope = { mode: 'all' };
     }
 
     let ins: Instruction;
@@ -120,7 +98,6 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
         typeof vt === 'string' && VALUE_TYPES.includes(vt) ? (vt as ValueType) : undefined;
       ins = {
         id, enabled, engine, fileScope,
-        format,
         kind,
         path: asString(r.path),
         value: asString(r.value),

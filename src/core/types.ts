@@ -27,15 +27,18 @@ export interface WhenCond {
 
 /** v1.3：扩展名适用范围，每条指令一个，执行时的唯一依据（§6.1） */
 export type FileScope =
-  | { mode: 'fixed'; format: 'json' | 'yaml' } // 结构化：扩展名由格式固定，UI 只读
+  | { mode: 'structured' } // 结构化：json/jsonc/yaml/yml，解析器按文件扩展名自动选择
   | { mode: 'all' } // 文本：不加扩展名过滤（默认，全部文件类型）
   | { mode: 'custom'; include?: string[]; exclude?: string[] }; // 文本：用户任意添加扩展名/文件名
 
-/** 固定映射：结构化引擎唯一允许的扩展名集合（大小写不敏感） */
+/** 扩展名 → 结构化解析器（大小写不敏感） */
 export const FIXED_EXTS = {
   json: ['json', 'jsonc'],
   yaml: ['yaml', 'yml'],
 } as const;
+
+/** 结构化指令适用的全部扩展名 */
+export const STRUCTURED_EXTS: readonly string[] = [...FIXED_EXTS.json, ...FIXED_EXTS.yaml];
 
 export interface Instruction {
   id: string;
@@ -46,7 +49,6 @@ export interface Instruction {
   fileScope: FileScope;
 
   // engine === 'structured'
-  format?: 'json' | 'yaml'; // 目标格式；必须与 fileScope.mode === 'fixed' 一致
   kind?: StructOp;
   path?: string; // 统一路径语法
   value?: string; // UI 原始输入（字面量）

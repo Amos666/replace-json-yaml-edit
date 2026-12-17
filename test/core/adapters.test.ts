@@ -13,25 +13,24 @@ import type { Instruction, ValueType } from '../../src/core/index.ts';
 
 
 function structuredExpr(
-  id: string, format: 'json' | 'yaml', kind: 'set' | 'delete' | 'insert',
+  id: string, kind: 'set' | 'delete' | 'insert',
   path: string, valueExpr: string,
 ): Instruction {
   return {
-    id, enabled: true, engine: 'structured', format,
-    fileScope: { mode: 'fixed', format }, kind, path, valueExpr,
-  } as Instruction;
+    id, enabled: true, engine: 'structured',
+    fileScope: { mode: 'structured' }, kind, path, valueExpr,
+  };
 }
 function structured(
   id: string,
-  format: 'json' | 'yaml',
   kind: 'set' | 'delete' | 'insert',
   path: string,
   value?: string,
   valueType?: ValueType,
 ): Instruction {
   return {
-    id, enabled: true, engine: 'structured', format,
-    fileScope: { mode: 'fixed', format }, kind, path,
+    id, enabled: true, engine: 'structured',
+    fileScope: { mode: 'structured' }, kind, path,
     ...(value !== undefined ? { value } : {}),
     ...(valueType ? { valueType } : {}),
   };
@@ -53,7 +52,7 @@ function text(
 
 test('§10.1 JSONC set 最小补丁：注释/键序/缩进/行尾逐字节保留', () => {
   const before = '{\n  // comment\n  "a": 1,   /* inline */\n  "b": [1, 2]\n}\n';
-  const r = planJsonc(before, [structured('i1', 'json', 'set', '$.a', '2', 'number')]);
+  const r = planJsonc(before, [structured('i1', 'set', '$.a', '2', 'number')]);
   assert.equal(r.parseErrors, undefined);
   assert.equal(
     applyPatches(before, r.patches),
@@ -63,76 +62,76 @@ test('§10.1 JSONC set 最小补丁：注释/键序/缩进/行尾逐字节保留
 
 test('§10.1 JSONC 幂等：改回去逐字节还原', () => {
   const before = '{\n  "a": 1,\n  "b": 2\n}\n';
-  const after = applyPatches(before, planJsonc(before, [structured('i1', 'json', 'set', '$.a', '9', 'number')]).patches);
-  const back = applyPatches(after, planJsonc(after, [structured('i2', 'json', 'set', '$.a', '1', 'number')]).patches);
+  const after = applyPatches(before, planJsonc(before, [structured('i1', 'set', '$.a', '9', 'number')]).patches);
+  const back = applyPatches(after, planJsonc(after, [structured('i2', 'set', '$.a', '1', 'number')]).patches);
   assert.equal(back, before);
 });
 
 test('§10.3 JSONC 超精度大整数以字面量原样写入', () => {
   const before = '{\n  "n": 9007199254740991\n}\n';
-  const r = planJsonc(before, [structured('i', 'json', 'set', '$.n', '9007199254740993', 'number')]);
+  const r = planJsonc(before, [structured('i', 'set', '$.n', '9007199254740993', 'number')]);
   assert.equal(r.patches[0]?.newText, '9007199254740993');
 });
 
 test('§10.1 JSONC delete / insert', () => {
   const before = '{\n  "a": 1,\n  "b": 2\n}\n';
-  const del = planJsonc(before, [structured('d', 'json', 'delete', '$.a')]);
+  const del = planJsonc(before, [structured('d', 'delete', '$.a')]);
   assert.equal(applyPatches(before, del.patches).includes('"a"'), false);
-  const ins = planJsonc(before, [structured('i', 'json', 'insert', '$.c', '3', 'number')]);
+  const ins = planJsonc(before, [structured('i', 'insert', '$.c', '3', 'number')]);
   assert.match(applyPatches(before, ins.patches), /"c": 3/);
 });
 
 test('§10.1 YAML set 保持引号风格与行尾注释', () => {
   const before = 'a: "5432"   # keep\nb: 123\nc: 中文注释\n';
-  const r = planYaml(before, [structured('i', 'yaml', 'set', '$.a', '9999', 'string')]);
+  const r = planYaml(before, [structured('i', 'set', '$.a', '9999', 'string')]);
   assert.equal(r.parseErrors, undefined);
   assert.equal(applyPatches(before, r.patches), 'a: "9999"   # keep\nb: 123\nc: 中文注释\n');
 });
 
 test('§10.1 YAML 幂等', () => {
   const before = 'a: hello\nb: world\n';
-  const after = applyPatches(before, planYaml(before, [structured('i', 'yaml', 'set', '$.a', 'bye', 'string')]).patches);
-  const back = applyPatches(after, planYaml(after, [structured('i2', 'yaml', 'set', '$.a', 'hello', 'string')]).patches);
+  const after = applyPatches(before, planYaml(before, [structured('i', 'set', '$.a', 'bye', 'string')]).patches);
+  const back = applyPatches(after, planYaml(after, [structured('i2', 'set', '$.a', 'hello', 'string')]).patches);
   assert.equal(back, before);
 });
 
 test('§7.2 YAML insert 新键（0.1.5 修复：不再产生 0 补丁）', () => {
   const before = 'version: 1\nconfig:\n  host: localhost\n  port: 8080\ntags:\n  - a\n';
-  const nested = planYaml(before, [structured('i1', 'yaml', 'insert', '$.config.newKey', 'hello', 'string')]);
+  const nested = planYaml(before, [structured('i1', 'insert', '$.config.newKey', 'hello', 'string')]);
   assert.equal(nested.patches.length, 1);
   assert.equal(
     applyPatches(before, nested.patches),
     'version: 1\nconfig:\n  host: localhost\n  port: 8080\n  newKey: "hello"\ntags:\n  - a\n',
   );
-  const root = planYaml(before, [structured('i2', 'yaml', 'insert', '$.added', '42', 'number')]);
+  const root = planYaml(before, [structured('i2', 'insert', '$.added', '42', 'number')]);
   assert.equal(applyPatches(before, root.patches).includes('added: 42'), true);
-  const seq = planYaml(before, [structured('i3', 'yaml', 'insert', '$.tags[2]', 'c', 'string')]);
+  const seq = planYaml(before, [structured('i3', 'insert', '$.tags[2]', 'c', 'string')]);
   assert.match(applyPatches(before, seq.patches), /  - "c"\n$/);
-  const obj = planYaml(before, [structured('i4', 'yaml', 'insert', '$.meta', '{"a":1}', 'object')]);
+  const obj = planYaml(before, [structured('i4', 'insert', '$.meta', '{"a":1}', 'object')]);
   assert.match(applyPatches(before, obj.patches), /meta: \{"a":1\}\n/);
 });
 
 test('§7.2 YAML 删除父节点时子节点一并删除（0.1.5 修复）', () => {
   const before = 'version: 1\nconfig:\n  host: localhost\n  port: 8080\n  debug: true\ntags:\n  - a\n  - b\n';
-  const r = planYaml(before, [structured('d', 'yaml', 'delete', '$.config')]);
+  const r = planYaml(before, [structured('d', 'delete', '$.config')]);
   const after = applyPatches(before, r.patches);
   assert.equal(after, 'version: 1\ntags:\n  - a\n  - b\n');
-  const r2 = planYaml(before, [structured('d2', 'yaml', 'delete', '$.tags')]);
+  const r2 = planYaml(before, [structured('d2', 'delete', '$.tags')]);
   assert.equal(applyPatches(before, r2.patches), 'version: 1\nconfig:\n  host: localhost\n  port: 8080\n  debug: true\n');
-  const r3 = planYaml(before, [structured('d3', 'yaml', 'delete', '$.config.host')]);
+  const r3 = planYaml(before, [structured('d3', 'delete', '$.config.host')]);
   assert.equal(applyPatches(before, r3.patches).includes('host: localhost'), false);
 });
 
 test('§7.1 JSON 删除多行父节点时子节点一并删除', () => {
   const before = '{\n  "version": 1,\n  "config": {\n    "host": "localhost",\n    "port": 8080\n  },\n  "tags": ["a", "b"]\n}\n';
-  const r = planJsonc(before, [structured('d', 'json', 'delete', '$.config')]);
+  const r = planJsonc(before, [structured('d', 'delete', '$.config')]);
   const after = applyPatches(before, r.patches);
   assert.equal(after, '{\n  "version": 1,\n  "tags": ["a", "b"]\n}\n');
 });
 
 test('§7.2 YAML 多文档命中标记 multiDoc', () => {
   const before = 'a: 1\n---\na: 2\n';
-  const r = planYaml(before, [structured('i', 'yaml', 'set', '$.a', '9', 'number')]);
+  const r = planYaml(before, [structured('i', 'set', '$.a', '9', 'number')]);
   assert.equal(r.patches.length, 2);
   assert.ok(r.patches.some(p => p.match.risky === 'multiDoc'));
 });
@@ -189,7 +188,7 @@ test('§10.1 补丁求逆逐字节还原', () => {
 test('0.2.1 JSON insert 到标量子键不抛错，跳过并记录原因', () => {
   const before = '{\n  "name": "demo",\n  "image": "old:v1",\n  "config": { "host": "localhost" }\n}\n';
   const mk = (kind: 'set' | 'delete' | 'insert', path: string) =>
-    structured('i', 'json', kind, path, 'x', 'string');
+    structured('i', kind, path, 'x', 'string');
   for (const path of ['$.name.foo', '$.image.a.b']) {
     for (const kind of ['insert', 'set', 'delete'] as const) {
       const r = planJsonc(before, [mk(kind, path)]);
@@ -199,14 +198,14 @@ test('0.2.1 JSON insert 到标量子键不抛错，跳过并记录原因', () =>
     }
   }
   // 正常路径仍照常工作
-  const ok = planJsonc(before, [structured('i2', 'json', 'insert', '$.config.port', '8080', 'number')]);
+  const ok = planJsonc(before, [structured('i2', 'insert', '$.config.port', '8080', 'number')]);
   assert.equal(ok.patches.length, 1);
   assert.match(applyPatches(before, ok.patches), /"port": 8080/);
 });
 
 test('0.2.1 值解析失败不抛错，跳过并记录原因', () => {
   const before = '{ "n": 1 }\n';
-  const r = planJsonc(before, [structured('i', 'json', 'set', '$.n', 'not-a-number', 'number')]);
+  const r = planJsonc(before, [structured('i', 'set', '$.n', 'not-a-number', 'number')]);
   assert.ok(r.parseErrors?.length, '非法数值应被记录而非抛出');
   assert.match(r.parseErrors!.join(' '), /无法解析|值无法解析/);
 });
@@ -214,8 +213,8 @@ test('0.2.1 值解析失败不抛错，跳过并记录原因', () => {
 test('0.2.1 planFile 遇到标量父节点路径不抛异常，只记账跳过', () => {
   const before = '{\n  "name": "demo",\n  "config": { "host": "localhost" }\n}\n';
   const ins = [
-    structured('i1', 'json', 'insert', '$.name.foo', 'x', 'string'),
-    structured('i2', 'json', 'set', '$.config.host', 'newhost', 'string'),
+    structured('i1', 'insert', '$.name.foo', 'x', 'string'),
+    structured('i2', 'set', '$.config.host', 'newhost', 'string'),
   ];
   // planFile 是 core 层的统一入口，必须不抛，且正常指令仍产生补丁
   const plan = planFile(before, 'app.json', ins);
@@ -233,7 +232,7 @@ test('0.2.2 JSON 新增 key 沿用 2/4 空格与 tab 缩进，不改已有内容
     ['单行内联', '{ "a": 1, "b": 2 }\n', '{ "a": 1, "b": 2, "c": 3 }\n'],
   ];
   for (const [label, before, expected] of cases) {
-    const r = planJsonc(before, [structured('i', 'json', 'insert', '$.c', '3', 'number')]);
+    const r = planJsonc(before, [structured('i', 'insert', '$.c', '3', 'number')]);
     assert.equal(r.patches.length, 1, `${label} 应产生 1 处补丁`);
     assert.equal(applyPatches(before, r.patches), expected, `${label} 新增 key 缩进应与原文件一致`);
     // 最小修改：补丁是纯插入（start===end），且 newText 不含任何已有 key 名
@@ -243,13 +242,13 @@ test('0.2.2 JSON 新增 key 沿用 2/4 空格与 tab 缩进，不改已有内容
 
 test('0.2.2 JSON 嵌套对象新增 key 沿用父级缩进', () => {
   const before = '{\n  "cfg": {\n    "host": "x"\n  }\n}\n';
-  const r = planJsonc(before, [structured('i', 'json', 'insert', '$.cfg.port', '8080', 'number')]);
+  const r = planJsonc(before, [structured('i', 'insert', '$.cfg.port', '8080', 'number')]);
   assert.equal(applyPatches(before, r.patches), '{\n  "cfg": {\n    "host": "x",\n    "port": 8080\n  }\n}\n');
 });
 
 test('0.2.2 JSON CRLF 文件新增 key 不混用换行符', () => {
   const before = '{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\n';
-  const r = planJsonc(before, [structured('i', 'json', 'insert', '$.c', '3', 'number')]);
+  const r = planJsonc(before, [structured('i', 'insert', '$.c', '3', 'number')]);
   const after = applyPatches(before, r.patches);
   assert.equal(after, '{\r\n  "a": 1,\r\n  "b": 2,\r\n  "c": 3\r\n}\r\n');
   assert.ok(!/(^|[^\r])\n/.test(after.replace(/\r\n/g, '')), '不应出现孤立 LF');
@@ -262,19 +261,19 @@ test('0.2.2 YAML 新增 key 沿用嵌套缩进；末尾无换行时补换行不�
     ['    ', 'server:\n    host: localhost\n    port: 8080\n    timeout: 30\n'],
   ] as Array<[string, string]>) {
     const before = `server:\n${ind}host: localhost\n${ind}port: 8080\n`;
-    const r = planYaml(before, [structured('i', 'yaml', 'insert', '$.server.timeout', '30', 'number')]);
+    const r = planYaml(before, [structured('i', 'insert', '$.server.timeout', '30', 'number')]);
     assert.equal(applyPatches(before, r.patches), expected);
   }
   // 末尾无换行
   const noNl = 'server:\n  host: localhost';
-  const r2 = planYaml(noNl, [structured('i', 'yaml', 'insert', '$.server.port', '30', 'number')]);
+  const r2 = planYaml(noNl, [structured('i', 'insert', '$.server.port', '30', 'number')]);
   assert.equal(applyPatches(noNl, r2.patches), 'server:\n  host: localhost\n  port: 30\n');
 });
 
 /* ── 0.2.2：删除命令必须在 diff 中体现为 − 行 ── */
 test('0.2.2 删除命令的 diff 含 remove 行（− 体现删除）', () => {
   const before = 'name: demo\nimage: old:v1\nenv: dev\nconfig:\n  host: localhost\n';
-  const plan = planFile(before, 'a.yaml', [structured('d', 'yaml', 'delete', '$.env')]);
+  const plan = planFile(before, 'a.yaml', [structured('d', 'delete', '$.env')]);
   const after = applyPatches(before, plan.patches);
   assert.ok(!/env: dev/.test(after), '删除后 env 行应消失');
   // 用与宿主 makeFileDiff 相同的 diffLines 算法（此处内联等价实现校验 remove 行）
@@ -293,7 +292,7 @@ test('0.2.2 删除命令的 diff 含 remove 行（− 体现删除）', () => {
 /* ── 0.2.3：深层路径新增、数组父降级、多命令顺序与缩进 ── */
 test('0.2.3 深层路径中间段不存在：创建嵌套对象、键序与逐层缩进正确', () => {
   const before = '{\n  "config": {\n    "host": "localhost"\n  }\n}\n';
-  const r = planJsonc(before, [structured('i', 'json', 'insert', '$.config.bbb.aa', '33333', 'number')]);
+  const r = planJsonc(before, [structured('i', 'insert', '$.config.bbb.aa', '33333', 'number')]);
   assert.equal(r.patches.length, 1, '应产生 1 处纯插入补丁');
   assert.equal(r.patches[0].start, r.patches[0].end, '只插入不替换');
   assert.equal(applyPatches(before, r.patches),
@@ -302,13 +301,13 @@ test('0.2.3 深层路径中间段不存在：创建嵌套对象、键序与逐�
 
 test('0.2.3 顶层两级不存在：逐层嵌套、每层 +2 缩进', () => {
   const before = '{ "a": 1 }\n';
-  const r = planJsonc(before, [structured('i', 'json', 'insert', '$.new.x.y', '9', 'number')]);
+  const r = planJsonc(before, [structured('i', 'insert', '$.new.x.y', '9', 'number')]);
   assert.equal(applyPatches(before, r.patches), '{ "a": 1, "new": {"x":{"y":9}} }\n');
 });
 
 test('0.2.3 数组父节点用字符串键：降级为追加对象元素，不再报错跳过', () => {
   const before = '{\n  "tags": [\n    "a",\n    "b"\n  ]\n}\n';
-  const r = planJsonc(before, [structured('i', 'json', 'insert', '$.tags.bbb.aa', '33333', 'number')]);
+  const r = planJsonc(before, [structured('i', 'insert', '$.tags.bbb.aa', '33333', 'number')]);
   assert.equal(r.patches.length, 1, '应产生补丁而非跳过');
   assert.ok(!r.parseErrors?.length, `不应报错：${JSON.stringify(r.parseErrors)}`);
   const out = applyPatches(before, r.patches);
@@ -323,9 +322,9 @@ test('0.2.3 数组父节点用字符串键：降级为追加对象元素，不�
 test('0.2.3 多命令同父新增：按指令顺序、逐个沿用缩进（不逆序、不挤行）', () => {
   const before = '{\n  "a": 1\n}\n';
   const list = [
-    structured('i1', 'json', 'insert', '$.c', '3', 'number'),
-    structured('i2', 'json', 'insert', '$.d', '4', 'number'),
-    structured('i3', 'json', 'insert', '$.e', '5', 'number'),
+    structured('i1', 'insert', '$.c', '3', 'number'),
+    structured('i2', 'insert', '$.d', '4', 'number'),
+    structured('i3', 'insert', '$.e', '5', 'number'),
   ];
   const r = planJsonc(before, list);
   assert.equal(applyPatches(before, r.patches),
@@ -335,8 +334,8 @@ test('0.2.3 多命令同父新增：按指令顺序、逐个沿用缩进（不�
 test('0.2.3 混合深度多命令：深层与顶层都正确、顺序稳定', () => {
   const before = '{\n  "config": {\n    "host": "x"\n  }\n}\n';
   const list = [
-    structured('i1', 'json', 'insert', '$.config.port', '8080', 'number'),
-    structured('i2', 'json', 'insert', '$.extra', '1', 'number'),
+    structured('i1', 'insert', '$.config.port', '8080', 'number'),
+    structured('i2', 'insert', '$.extra', '1', 'number'),
   ];
   const r = planJsonc(before, list);
   const out = applyPatches(before, r.patches);
@@ -352,7 +351,7 @@ test('0.2.3 混合深度多命令：深层与顶层都正确、顺序稳定', ()
 /* ── 0.2.3：YAML 深层路径新增、数组父降级（用户报告 $.tags.bbb.aa = 33333） ── */
 test('0.2.3 YAML 深层路径中间段不存在：创建嵌套映射、逐层缩进正确', () => {
   const before = 'version: 1\nname: demo\ntags:\n  - a\n  - b\nmetadata:\n  owner: me\n  tier: gold\n';
-  const r = planYaml(before, [structured('i', 'yaml', 'insert', '$.metadata.bbb.aa', '33333', 'number')]);
+  const r = planYaml(before, [structured('i', 'insert', '$.metadata.bbb.aa', '33333', 'number')]);
   assert.equal(r.patches.length, 1, '应产生 1 处纯插入补丁');
   assert.equal(r.patches[0].start, r.patches[0].end, '只插入不替换');
   assert.ok(!r.parseErrors?.length, `不应报错：${JSON.stringify(r.parseErrors)}`);
@@ -362,14 +361,14 @@ test('0.2.3 YAML 深层路径中间段不存在：创建嵌套映射、逐层缩
 
 test('0.2.3 YAML 顶层两级不存在：逐层嵌套、每层 +2 缩进', () => {
   const before = 'version: 1\nname: demo\ntags:\n  - a\n  - b\nmetadata:\n  owner: me\n  tier: gold\n';
-  const r = planYaml(before, [structured('i', 'yaml', 'insert', '$.new.x.y', '33333', 'number')]);
+  const r = planYaml(before, [structured('i', 'insert', '$.new.x.y', '33333', 'number')]);
   assert.equal(applyPatches(before, r.patches),
     'version: 1\nname: demo\ntags:\n  - a\n  - b\nmetadata:\n  owner: me\n  tier: gold\nnew:\n  x:\n    y: 33333\n');
 });
 
 test('0.2.3 YAML 数组父节点用字符串键：降级为追加对象元素，不再静默跳过', () => {
   const before = 'version: 1\nname: demo\ntags:\n  - a\n  - b\nmetadata:\n  owner: me\n  tier: gold\n';
-  const r = planYaml(before, [structured('i', 'yaml', 'insert', '$.tags.bbb.aa', '33333', 'number')]);
+  const r = planYaml(before, [structured('i', 'insert', '$.tags.bbb.aa', '33333', 'number')]);
   assert.equal(r.patches.length, 1, '应产生补丁而非 0 补丁跳过');
   assert.ok(!r.parseErrors?.length, `不应报错：${JSON.stringify(r.parseErrors)}`);
   const out = applyPatches(before, r.patches);
@@ -380,7 +379,7 @@ test('0.2.3 YAML 数组父节点用字符串键：降级为追加对象元素，
 test('0.2.3 YAML 深层新增结果仍是合法 YAML 且结构正确', () => {
   const before = 'version: 1\nname: demo\ntags:\n  - a\n  - b\nmetadata:\n  owner: me\n  tier: gold\n';
   for (const path of ['$.tags.bbb.aa', '$.metadata.bbb.aa', '$.new.x.y']) {
-    const r = planYaml(before, [structured('i', 'yaml', 'insert', path, '33333', 'number')]);
+    const r = planYaml(before, [structured('i', 'insert', path, '33333', 'number')]);
     const out = applyPatches(before, r.patches);
     const docs = parseAllDocuments(out);
     assert.equal(docs[0].errors.length, 0, `${path} 结果应为合法 YAML`);
@@ -395,9 +394,9 @@ test('0.2.3 YAML 深层新增结果仍是合法 YAML 且结构正确', () => {
 test('0.2.3 YAML 多命令同父新增：按指令顺序、不逆序', () => {
   const before = 'version: 1\nname: demo\nmetadata:\n  owner: me\n';
   const r = planYaml(before, [
-    structured('i1', 'yaml', 'insert', '$.aaa', '1', 'number'),
-    structured('i2', 'yaml', 'insert', '$.bbb', '2', 'number'),
-    structured('i3', 'yaml', 'insert', '$.ccc', '3', 'number'),
+    structured('i1', 'insert', '$.aaa', '1', 'number'),
+    structured('i2', 'insert', '$.bbb', '2', 'number'),
+    structured('i3', 'insert', '$.ccc', '3', 'number'),
   ]);
   assert.equal(applyPatches(before, r.patches),
     'version: 1\nname: demo\nmetadata:\n  owner: me\naaa: 1\nbbb: 2\nccc: 3\n');
@@ -406,9 +405,9 @@ test('0.2.3 YAML 多命令同父新增：按指令顺序、不逆序', () => {
 test('0.2.3 YAML 用户场景：两条顶层新增 + 深层 $.tags.bbb.aa 均生效、缩进正确', () => {
   const before = 'version: 1\nname: demo\ntags:\n  - a\n  - b\nmetadata:\n  owner: me\n  tier: gold\n';
   const r = planYaml(before, [
-    structured('i1', 'yaml', 'insert', '$.aaa', '1', 'number'),
-    structured('i2', 'yaml', 'insert', '$.bbb', '2', 'number'),
-    structured('i3', 'yaml', 'insert', '$.tags.bbb.aa', '33333', 'number'),
+    structured('i1', 'insert', '$.aaa', '1', 'number'),
+    structured('i2', 'insert', '$.bbb', '2', 'number'),
+    structured('i3', 'insert', '$.tags.bbb.aa', '33333', 'number'),
   ]);
   assert.ok(!r.parseErrors?.length, `不应报错：${JSON.stringify(r.parseErrors)}`);
   const out = applyPatches(before, r.patches);
@@ -425,7 +424,7 @@ test('0.2.3 YAML 用户场景：两条顶层新增 + 深层 $.tags.bbb.aa 均生
 /* ── 0.2.6 需求2一期：派生值 + 条件判断（经 planFile 完整流程） ── */
 test('0.2.6 派生值：JSON 新值=其它两值之和，按路径取值、缩进保持', () => {
   const before = '{\n  "a": 10,\n  "b": 5,\n  "c": 0\n}\n';
-  const ins: Instruction[] = [structuredExpr('e', 'json', 'set', '$.c', '${$.a} + ${$.b}')];
+  const ins: Instruction[] = [structuredExpr('e', 'set', '$.c', '${$.a} + ${$.b}')];
   const r = planFile(before, 'a.json', ins);
   const out = applyPatches(before, r.patches);
   assert.equal(out, '{\n  "a": 10,\n  "b": 5,\n  "c": 15\n}\n');
@@ -434,14 +433,14 @@ test('0.2.6 派生值：JSON 新值=其它两值之和，按路径取值、缩�
 test('0.2.6 条件：不满足时跳过该指令、不产补丁；满足时正常写入', () => {
   const before = '{\n  "a": 3\n}\n';
   const skip: Instruction[] = [{
-    ...structured('s', 'json', 'set', '$.a', '99', 'number'),
+    ...structured('s', 'set', '$.a', '99', 'number'),
     when: [{ path: '$.a', op: 'gt', value: '5', valueType: 'number' }],
   }];
   const rSkip = planFile(before, 'a.json', skip);
   assert.equal(applyPatches(before, rSkip.patches), before, '条件不满足不应改动');
 
   const pass: Instruction[] = [{
-    ...structured('p', 'json', 'set', '$.a', '99', 'number'),
+    ...structured('p', 'set', '$.a', '99', 'number'),
     when: [{ path: '$.a', op: 'lt', value: '5', valueType: 'number' }],
   }];
   const rPass = planFile(before, 'a.json', pass);
@@ -450,7 +449,7 @@ test('0.2.6 条件：不满足时跳过该指令、不产补丁；满足时正�
 
 test('0.2.6 YAML 派生值 + concat：字符串拼接后设置', () => {
   const before = 'first: hello\nlast: world\nfull: ""\n';
-  const ins: Instruction[] = [structuredExpr('e', 'yaml', 'set', '$.full', "concat(${$.first}, '-', ${$.last})")];
+  const ins: Instruction[] = [structuredExpr('e', 'set', '$.full', "concat(${$.first}, '-', ${$.last})")];
   const r = planFile(before, 'a.yaml', ins);
   const out = applyPatches(before, r.patches);
   assert.match(out, /full: ["']?hello-world["']?/); // 沿用原引号风格
@@ -458,7 +457,7 @@ test('0.2.6 YAML 派生值 + concat：字符串拼接后设置', () => {
 
 test('0.2.6 表达式错误降级为 skip，不写坏文件', () => {
   const before = '{\n  "a": 1\n}\n';
-  const ins: Instruction[] = [structuredExpr('e', 'json', 'set', '$.a', '${$.missing} + 1')];
+  const ins: Instruction[] = [structuredExpr('e', 'set', '$.a', '${$.missing} + 1')];
   const r = planFile(before, 'a.json', ins);
   assert.equal(applyPatches(before, r.patches), before);
   assert.ok(r.parseErrors && r.parseErrors.some(m => m.includes('表达式求值失败')));
@@ -467,7 +466,7 @@ test('0.2.6 表达式错误降级为 skip，不写坏文件', () => {
 /* ── 0.2.7 P1 F1：严格变更策略 ── */
 test('0.2.7 严格策略：set 目标不存在 → 跳过并记账；宽松静默跳过', () => {
   const before = '{\n  "a": 1\n}\n';
-  const base = structured('s', 'json', 'set', '$.b', '2', 'number');
+  const base = structured('s', 'set', '$.b', '2', 'number');
   const strict = planFile(before, 'a.json', [{ ...base, strict: true }]);
   assert.equal(applyPatches(before, strict.patches), before, '严格 set 不存在应跳过');
   assert.ok(strict.parseErrors?.some((m) => m.includes('严格修改')), '严格应记账说明原因');
@@ -478,7 +477,7 @@ test('0.2.7 严格策略：set 目标不存在 → 跳过并记账；宽松静�
 
 test('0.2.7 严格策略：insert 目标已存在 → 跳过并记账', () => {
   const before = '{\n  "a": 1\n}\n';
-  const base = structured('i', 'json', 'insert', '$.a', '9', 'number');
+  const base = structured('i', 'insert', '$.a', '9', 'number');
   const strict = planFile(before, 'a.json', [{ ...base, strict: true }]);
   assert.equal(applyPatches(before, strict.patches), before, '严格 insert 已存在应跳过');
   assert.ok(strict.parseErrors?.some((m) => m.includes('严格新增')));

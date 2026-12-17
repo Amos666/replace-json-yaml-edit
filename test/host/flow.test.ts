@@ -269,24 +269,21 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     assert.ok(initIdx >= 0 && resultsIdx > initIdx, 'init 应先下发、results 后异步到达');
     assert.ok(!ui.q('#bottombar [data-action="apply"]'), '首开第①步底栏应只有引导');
 
-    // 0.2.1：默认目标格式 JSON → 树里只显示 .json，其它后缀与空目录直接隐藏（不再灰显）
+    // 结构化修改不区分 JSON/YAML：四类结构化后缀都显示，其它后缀直接隐藏（不再灰显）
     const rows = ui.rows();
-    assert.deepEqual(rows, ['config/app.json'], `默认 JSON 应只显示 config/app.json，实际：${rows.join(', ')}`);
+    assert.deepEqual(
+      rows,
+      ['aaa/bbbb/xs1.yml', 'aaa/bbbb/xs2.yml', 'config/app.json', 'config/app.yaml'],
+      `结构化模式应显示 4 个 json/yaml 文件，实际：${rows.join(', ')}`,
+    );
     assert.equal(
       ui.win.document.querySelectorAll('#scope-tree .tree-row.is-locked').length, 0,
       '无关文件不应再以灰显行出现',
     );
-    assert.equal(
+    assert.ok(
       [...ui.win.document.querySelectorAll('#scope-tree .tree-row.is-dir')]
-        .filter((n) => /aaa|bbbb/.test(n.getAttribute('data-path') || '')).length, 0,
-      '不含可见文件的空目录不应显示',
-    );
-
-    // 切到 YAML 目标格式，供后续用例继续（后续都是结构化 YAML 指令）
-    ui.click('[data-action="target-format"][data-format="yaml"]');
-    await until(
-      () => ui.rows().length === 3 && ui.rows().every((p) => /\.ya?ml$/i.test(p)),
-      `切到 YAML 后应显示 3 个 yml/yaml 文件，实际：${ui.rows().join(', ')}`,
+        .filter((n) => /aaa|bbbb|config/.test(n.getAttribute('data-path') || '')).length >= 3,
+      '含可见文件的目录应正常显示',
     );
   });
 
@@ -300,7 +297,7 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
 
     await selectAllVisible();
     const after = Number(selectedCount());
-    assert.equal(after, 3, `YAML 模式下全选 3 个 yml/yaml，实际 ${selectedCount()}`);
+    assert.equal(after, 4, `结构化模式下全选 4 个 json/yaml，实际 ${selectedCount()}`);
     assert.equal(
       ui.win.document.querySelectorAll('#scope-tree .tree-row.is-file .tri[aria-checked="true"]').length,
       after, '树里勾选行数应与已选数一致',
@@ -341,7 +338,7 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     const tree = ui.q('#scope-tree');
     assert.ok(tree, '文件范围树容器存在');
     const fileRows = ui.rows();
-    assert.ok(fileRows.length >= 3, `YAML 模式下应列出 3 个文件，实际 ${fileRows.length}`);
+    assert.ok(fileRows.length >= 4, `结构化模式下应列出 4 个文件，实际 ${fileRows.length}`);
     const dirRows = ui.q('#scope-tree .tree-row.is-dir');
     assert.ok(dirRows, '应渲染目录行');
     // 空态 / 骨架屏都不算「显示数据」
@@ -350,7 +347,7 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
       '文件列表区域不应还是骨架屏',
     );
     const hitText = ui.q('.hit-count')?.textContent ?? '';
-    assert.match(hitText, /匹配\s*3\s*\/\s*5/, `YAML 匹配 3 / 总数 5，实际「${hitText}」`);
+    assert.match(hitText, /匹配\s*4\s*\/\s*5/, `结构化匹配 4 / 总数 5，实际「${hitText}」`);
   });
 
   /* ── bug 1b：选择目录弹窗（可选工作区外目录） ───────────── */
@@ -434,23 +431,24 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     );
 
     ui.type('#filter-input', '');
-    await until(() => ui.rows().length === 3, '清空筛选恢复 3 个 yml/yaml 文件');
+    await until(() => ui.rows().length === 4, '清空筛选恢复 4 个 json/yaml 文件');
     // 0.2.0：结果条「匹配 N」与「全选匹配 N」必须同源（同源同渲染，杜绝旧帧分裂）
     const matchN = (ui.q('.pk-result .hit-count')?.textContent ?? '').match(/匹配\s*(\d+)/)?.[1];
     const allN = (ui.q('.pk-result [data-action="batch"][data-op="selectAll"]')?.textContent ?? '').match(/(\d+)/)?.[1];
     assert.ok(matchN && allN, `应同时显示匹配数与全选按钮数，实际 match=${matchN} all=${allN}`);
-    // 后锁定「不可选」的文件不计入全选按钮数（默认 JSON 下 5 个文件仅 1 个可选）
+    // 隐藏的不可选文件不计入全选按钮数（5 个文件里只有 4 个结构化后缀可选）
     assert.ok(Number(allN) <= Number(matchN), '全选按钮的可选数不应超过匹配数');
-    assert.equal(allN, '3', `YAML 模式下 3 个 yml/yaml 可选，实际 ${allN}`);
+    assert.equal(allN, '4', `结构化模式下 4 个 json/yaml 可选，实际 ${allN}`);
     // 0.1.8：过滤后结果条与向导徽标仍同源
     const r1 = (ui.q('.pk-result .hit-count')?.textContent ?? '').match(/已选\s*(\d+)/);
     const b1 = (ui.q('.wiz-step[aria-current="step"] .wb-n')?.textContent ?? '').trim();
     assert.equal(r1?.[1], b1, '过滤后结果条与向导徽标已选数仍须一致');
 
-    // 0.2.1：YAML 模式下 json/md 直接从树中隐藏（不再灰显），只剩 3 个 yml/yaml
+    // 结构化模式：json 与 yaml/yml 都在树里，非结构化后缀（md）直接隐藏（不再灰显）
     const rows4 = ui.rows();
-    assert.equal(rows4.length, 3, `应只剩 3 个 yml/yaml，实际：${rows4.join(', ')}`);
-    assert.equal(rows4.filter((p) => /\.json$|\.md$/i.test(p)).length, 0, 'json/md 不应出现在树中');
+    assert.equal(rows4.length, 4, `应剩 4 个 json/yaml，实际：${rows4.join(', ')}`);
+    assert.equal(rows4.filter((p) => /\.md$/i.test(p)).length, 0, 'md 不应出现在树中');
+    assert.ok(rows4.includes('config/app.json'), 'json 文件应与 yaml 一起可选');
     assert.equal(
       ui.win.document.querySelectorAll('#scope-tree .tree-row.is-locked').length, 0,
       '不应再有灰显行（无关文件已隐藏）',
@@ -483,13 +481,11 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
 
   /* ── bug 2：YAML 格式下 yml 文件被识别 ──────────────────── */
 
-  await t.test('bug2 选 YAML 格式后 .yml 文件进入候选并可匹配筛选', async () => {
-    // 0.2.1：此时已是 YAML 模式，json/md 隐藏、yml 可见
-    assert.ok(ui.q('[data-action="target-format"][data-format="yaml"]')?.getAttribute('aria-pressed') === 'true',
-      '当前应处于 YAML 目标格式');
-    const ymlRows = ui.rows();
-    assert.equal(ymlRows.length, 3, `应显示 3 个 yml/yaml，实际：${ymlRows.join(', ')}`);
-    assert.equal(ymlRows.filter((p) => /\.json$|\.md$/i.test(p)).length, 0, 'json/md 应隐藏');
+  await t.test('bug2 结构化模式下 yml/json 同时进入候选并可匹配筛选', async () => {
+    // 结构化规则不区分 JSON/YAML：四类结构化后缀都可选，md 隐藏
+    const structRows = ui.rows();
+    assert.equal(structRows.length, 4, `应显示 4 个 json/yaml/yml，实际：${structRows.join(', ')}`);
+    assert.equal(structRows.filter((p) => /\.md$/i.test(p)).length, 0, 'md 应隐藏');
     // 0.2.0：换筛选条件逐步多次添加，每次选择逻辑一致（累积不清空）
     // 先只筛出一个子集，全选一次；再放宽条件，新出现的文件默认不选，再全选追加。
     ui.type('#filter-input', 'app.yaml');
@@ -499,25 +495,24 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     const firstSel = Number(selectedCount());
     assert.equal(firstSel, 1, `首次全选应选中 1 个，实际 ${selectedCount()}`);
     ui.type('#filter-input', '');
-    await until(() => ui.rows().length === 3, '放宽条件恢复 3 个 yml/yaml');
+    await until(() => ui.rows().length === 4, '放宽条件恢复 4 个结构化文件');
     assert.equal(selectedCount(), String(firstSel), '换筛选条件不应清空已选（累积保留）');
-    // 新出现的 yml 文件此刻仍未勾选
+    // 新出现的文件此刻仍未勾选
     const unchecked = ui.win.document.querySelectorAll('#scope-tree .tree-row.is-file:not(.is-locked) .tri[aria-checked="false"]');
     assert.ok(unchecked.length > 0, '放宽条件后新出现的文件应默认不选中');
     await selectAllVisible(); // 第二次：同一套逻辑，追加新出现的文件
     const secondSel = Number(selectedCount());
     assert.ok(secondSel > firstSel, `第二次全选应追加新文件，${firstSel} → ${secondSel}`);
-    assert.equal(secondSel, 3, `两次累积应得到 3 个可选文件，实际 ${secondSel}`);
+    assert.equal(secondSel, 4, `两次累积应得到 4 个可选文件，实际 ${secondSel}`);
 
     ui.click('[data-action="wizard-step"][data-step="2"]');
     ui.click('[data-action="add-ins"]');
     assert.ok(ui.q('[data-ins-row]'), '应新增一条指令行');
 
-    // 指令行上的目标格式切到 YAML（fixed 扩展名应含 yml）
-    ui.click('[data-action="ins-format"][data-format="yaml"]');
-    const meta = ui.q('[data-ins-row] .ins-meta')?.textContent ?? '';
-    assert.match(meta, /\.ya?ml/, `YAML 指令范围应显示 yaml/yml，实际「${meta}」`);
-    assert.match(meta, /yml/, `YAML 指令范围必须包含 yml，实际「${meta}」`);
+    // 指令行不再有 JSON/YAML 过滤：范围固定为「按扩展名选解析器，作用于勾选的文件」
+    assert.equal(ui.q('[data-ins-row] [data-action="ins-format"]'), null, '结构化指令不应再有 JSON/YAML 过滤');
+    const scopeStatic = ui.q('[data-ins-row] .ins-scope-static')?.textContent ?? '';
+    assert.match(scopeStatic, /JSON \+ YAML/, `结构化指令范围应显示 JSON + YAML，实际「${scopeStatic}」`);
 
     ui.type('[data-ins-field="path"]', '$.image');
     ui.type('[data-ins-field="value"]', 'new:v2');
@@ -525,7 +520,7 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
 
     await until(
       () => /变更\s*3/.test(ui.q('#ov-stats')?.textContent ?? ''),
-      `3 个 yml/yaml 文件应各产生 1 处变更，概览：${ui.q('#ov-stats')?.textContent}`,
+      `4 个已选文件里只有含 image 键的 3 个 yaml/yml 产生变更，概览：${ui.q('#ov-stats')?.textContent}`,
     );
 
     // 筛选快捷片 *.yaml 也应能匹配 .yml（同义扩展名，bug2）
@@ -533,14 +528,14 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     const chips = [...ui.win.document.querySelectorAll('[data-action="chip"]')];
     const chip = chips.find((n) => n.getAttribute('data-value') === '*.yaml');
     assert.ok(chip, '筛选快捷片应提供 *.yaml');
-    assert.notEqual(chip?.getAttribute('aria-disabled'), 'true', '目标格式为 YAML 时 *.yaml 片应可用');
+    assert.notEqual(chip?.getAttribute('aria-disabled'), 'true', '结构化模式下 *.yaml 片应可用');
     (chip as HTMLElement).click();
     await until(
       () => ui.rows().length === 3 && ui.rows().every((p) => /\.ya?ml$/.test(p)),
       `yaml 筛选片应命中 3 个 yaml/yml 文件，实际：${ui.rows().join(', ')}`,
     );
     ui.type('#filter-input', '');
-    await until(() => ui.rows().length === 3, '恢复 3 个 yml/yaml');
+    await until(() => ui.rows().length === 4, '恢复 4 个结构化文件');
   });
 
   /* ── 0.2.2：切换目标格式 / Sed 时，可见文件一律按「可选」渲染，无灰显 ── */
@@ -548,7 +543,7 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     // 回到第 ① 步并清空筛选
     ui.click('[data-action="wizard-step"][data-step="1"]');
     ui.click('[data-action="clear-filter"]');
-    await until(() => ui.rows().length >= 3, 'YAML 模式列出 3 个 yml');
+    await until(() => ui.rows().length === 4, '结构化模式列出 4 个 json/yaml');
 
     function assertNoGray(label: string) {
       const rows = [...ui.win.document.querySelectorAll('#scope-tree .tree-row.is-file')];
@@ -563,21 +558,25 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
           `${label} 勾选框应可选：${r.getAttribute('data-path')}`);
       }
     }
-    assertNoGray('YAML');
+    assertNoGray('结构化');
 
-    // 切到 JSON：只剩 .json，也应正常可选（不置灰）
+    // JSON / YAML 不再各自收窄后缀：两者都列出全部 4 个结构化文件，且都可勾选
     ui.click('[data-action="target-format"][data-format="json"]');
-    await until(() => ui.rows().length === 1, 'JSON 模式只显示 1 个 json');
+    await until(() => ui.rows().length === 4, 'JSON 目标格式仍列出 4 个结构化文件');
     assertNoGray('JSON');
+
+    ui.click('[data-action="target-format"][data-format="yaml"]');
+    await until(() => ui.rows().length === 4, 'YAML 目标格式仍列出 4 个结构化文件');
+    assertNoGray('YAML');
 
     // 切到 Sed：全部后缀都可选，且都不灰显
     ui.click('[data-action="target-format"][data-format="sed"]');
     await until(() => ui.rows().length >= 5, 'Sed 模式应显示全部 5 个文件');
     assertNoGray('Sed');
 
-    // 恢复 YAML，供后续用例继续
-    ui.click('[data-action="target-format"][data-format="yaml"]');
-    await until(() => ui.rows().length === 3 && ui.rows().every((p) => /\.ya?ml$/i.test(p)), '恢复 YAML 模式');
+    // 恢复结构化模式，供后续用例继续
+    ui.click('[data-action="target-format"][data-format="json"]');
+    await until(() => ui.rows().length === 4, '恢复结构化模式');
   });
 
   /* ── bug 5：修改值后立即生效 ────────────────────────────── */
@@ -739,8 +738,6 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
       assert.ok(rs.length >= 2, `应有两条指令行，实际 ${rs.length}`);
       return rs[rs.length - 1] as HTMLElement;
     };
-    const fmtBtn = lastInsRow().querySelector('[data-action="ins-format"][data-format="yaml"]') as HTMLElement | null;
-    if (fmtBtn) fmtBtn.click(); // 新指令默认跟随目标格式，这里显式钉死 YAML
     let row = lastInsRow();
     const pathInput = row.querySelector('[data-ins-field="path"]') as HTMLInputElement;
     assert.ok(pathInput, '应有路径输入框');
@@ -1172,6 +1169,106 @@ test('0.2.9 切换修改模式后三处「已选」计数一致', async () => {
   assert.equal(sub, scope, '标题块与概览摘要的已选数应一致');
   assert.equal(bb, scope, '底栏与概览摘要的已选数应一致（sub=' + sub + ' scope=' + scope + ' bb=' + bb + '）');
   assert.equal(scope, 2, 'sed 模式下两个 YAML 文件都应可选 → 已选 2（实际 ' + scope + '）');
+});
+
+
+/* ── 文本替换：一条指令一个面板，可添加多条 ── */
+test('文本替换支持多条指令：每条指令一个独立面板，互不覆盖', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+  };
+  const posted: AnyMsg[] = [];
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => { posted.push(m as AnyMsg); },
+    getState: () => null, setState: () => {},
+  });
+  w.eval(await bundleWebview());
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  msg('init', {
+    title: '批量修改', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [], flat: [],
+    counts: { changes: 0, files: 0, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 0, total: 0 },
+    phase: 'results',
+  });
+
+  w.eval("document.querySelector('[data-action=\"engine-tab\"][data-engine=\"text\"]')?.click();");
+  await until(() => !!w.document.querySelector('.text-panel'), '文本模式应渲染指令面板');
+
+  const panels = (): HTMLElement[] => [...w.document.querySelectorAll('.text-panel')] as HTMLElement[];
+  const sentInstructions = (): AnyMsg[] => {
+    const last = [...posted].reverse().find((m) => m.type === 'setInstructions');
+    return (last?.instructions as AnyMsg[] | undefined) ?? [];
+  };
+  const typeInto = (row: Element, field: string, value: string): void => {
+    const input = row.querySelector('[data-ins-field="' + field + '"]') as HTMLInputElement | null;
+    assert.ok(input, `面板缺少输入框 ${field}`);
+    input!.value = value;
+    input!.dispatchEvent(new w.Event('input', { bubbles: true }));
+  };
+
+  // 空态：单个占位面板，不绑定任何指令
+  assert.equal(panels().length, 1, '无指令时应只有一个占位面板');
+  assert.equal(panels()[0].getAttribute('data-id'), '', '占位面板不应绑定指令');
+
+  // 在占位面板输入 → 自动建一条指令并回填到该面板
+  typeInto(panels()[0], 'literalFind', 'timeout: 30');
+  await until(
+    () => panels().length === 1 && panels()[0].getAttribute('data-id') !== '',
+    '占位面板应升级为绑定指令的面板',
+  );
+  const firstId = panels()[0].getAttribute('data-id');
+  typeInto(panels()[0], 'literalReplace', 'timeout: 45');
+  await wait(400); // setInstructions 防抖 300ms
+  assert.equal(sentInstructions().length, 1, '应只有 1 条指令');
+  assert.equal(sentInstructions()[0].id, firstId, '面板绑定的应是刚创建的指令');
+  assert.equal(sentInstructions()[0].pattern, 'timeout: 30', '字面量查找应转成 pattern');
+  assert.equal(sentInstructions()[0].replacement, 'timeout: 45', '字面量替换应转成 replacement');
+
+  // 点「添加指令」→ 第二个独立面板，两条指令互不覆盖
+  w.eval("document.querySelector('[data-action=\"add-ins\"]')?.click();");
+  await until(() => panels().length === 2, '点「添加指令」应新增第二个面板');
+  const secondId = panels()[1].getAttribute('data-id');
+  assert.ok(secondId && secondId !== firstId, `两个面板应绑定不同指令，实际 ${firstId} / ${secondId}`);
+  typeInto(panels()[1], 'literalFind', 'old:v1');
+  await wait(400);
+  const two = sentInstructions();
+  assert.equal(two.length, 2, '应有 2 条文本指令');
+  assert.equal(two.find((i) => i.id === firstId)?.pattern, 'timeout: 30', '第一条指令不应被第二条覆盖');
+  assert.equal(two.find((i) => i.id === secondId)?.pattern, 'old:v1', '第二条指令应写入自己的面板');
+  assert.ok(two.every((i) => i.engine === 'text'), '两条都应是文本指令');
+
+  // 切到 sed 子模式：字面量指令隐藏并提示，占位面板可再建一条 sed 指令
+  w.eval("document.querySelector('[data-action=\"text-submode\"][data-mode=\"sed\"]')?.click();");
+  await until(() => !!w.document.querySelector('[data-ins-field="sedPattern"]'), 'sed 子模式应渲染 sed 编辑器');
+  assert.equal(panels().length, 1, 'sed 子模式下只留一个占位面板');
+  assert.match(
+    w.document.body.textContent ?? '',
+    /另有 2 条指令在「字面量」子模式下/,
+    '应提示另有 2 条字面量指令未显示',
+  );
+  typeInto(panels()[0], 'sedPattern', '^# TODO');
+  await until(() => panels()[0].getAttribute('data-id') !== '', 'sed 占位面板应升级为绑定指令的面板');
+  await wait(400);
+  const three = sentInstructions();
+  assert.equal(three.length, 3, 'sed 面板应新增第 3 条指令');
+  const sedIns = three.find((i) => i.id === panels()[0].getAttribute('data-id'));
+  assert.equal(sedIns?.pattern, '^# TODO', 'sed 表达式应原样作为 pattern');
+  assert.equal(sedIns?.literal, undefined, 'sed 指令不应带字面量标记');
+
+  // 删除面板只删它绑定的那条指令
+  w.eval("document.querySelector('.text-panel [data-action=\"del-ins\"]')?.click();");
+  await until(() => sentInstructions().length === 2, '删除后应剩 2 条指令');
+  assert.ok(
+    sentInstructions().every((i) => i.id !== sedIns?.id),
+    '被删的应是 sed 面板绑定的那条指令',
+  );
+  dom.window.close();
 });
 
 

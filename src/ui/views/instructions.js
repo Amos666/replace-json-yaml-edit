@@ -35,19 +35,29 @@ import {
 
 /* ── 指令区渲染 ─────────────────────────────────────────── */
 
-export function newInstruction() {
-  const engine = curEngine();
-  const base = { id: uid(), enabled: true, engine: engine };
-  if (engine === 'structured') {
-    const fmt = S.targetFormat === 'yaml' ? 'yaml' : 'json';
+export function newInstruction(engine) {
+  const eng = engine || curEngine();
+  const base = { id: uid(), enabled: true, engine: eng };
+  if (eng === 'structured') {
+    // 结构化规则不区分 JSON/YAML：解析器按文件扩展名选，用户勾选哪些结构化文件就改哪些
     return Object.assign(base, {
-      format: fmt, fileScope: { mode: 'fixed', format: fmt },
+      fileScope: { mode: 'structured' },
       kind: 'set', path: '', value: '', valueType: undefined, scope: 'all',
     });
   }
-  return Object.assign(base, {
+  const ins = Object.assign(base, {
     textOp: 'replace', pattern: '', replacement: '', flags: 'g', fileScope: policyScope(),
   });
+  if (S.textSubMode !== 'sed') {
+    // 字面量子模式：面板字段由 applyLiteralToInstruction 翻译成 pattern/flags
+    ins.literal = true;
+    ins.litFind = '';
+    ins.litReplace = '';
+    ins.litCaseSensitive = true;
+    ins.litWholeWord = false;
+    ins.litFirstOnly = false;
+  }
+  return ins;
 }
 
 export function applyPolicyToActive() {
@@ -126,32 +136,67 @@ function insAdvancedHtml(ins) {
  *
  * 原型把「字面量 / sed（高级）」作为文本模式的二级形态，各自有专属编辑区：
  *   字面量 → 查找 / 替换为 + 三个开关（区分大小写 / 全字 / 仅首次）
- *   sed    → sed 表达式代码区 + 每行独立执行提示
+ *   sed    → sed 表达式代码区
  *
  * 本工程文本引擎底层是 JS RegExp（textOp=replace / deleteLine + pattern/flags），
  * 因此字面量子模式把「查找串」转义成正则后填进同一条指令，不新增后端能力。
+ * 一条指令一个面板：多条规则 = 多个面板（ins 为 null 时渲染空白占位面板）。
  */
 function literalPanelHtml(ins) {
-  const lit = ins.literal === true;
-  const caseSensitive = ins.litCaseSensitive !== false;   // 默认区分大小写
-  const wholeWord = ins.litWholeWord === true;
-  const firstOnly = ins.litFirstOnly === true;
+  const id = ins ? ins.id : '';
+  const caseSensitive = ins ? ins.litCaseSensitive !== false : true;   // 默认区分大小写
+  const wholeWord = ins ? ins.litWholeWord === true : false;
+  const firstOnly = ins ? ins.litFirstOnly === true : false;
   return '<div class="text-literal">' +
     '<div class="text-fields">' +
       '<span class="label">查找</span>' +
-      '<input class="input mono" data-ins-field="literalFind" value="' + esc(ins.litFind || '') + '" placeholder="timeout: 30" spellcheck="false" aria-label="查找（字面量）">' +
+      '<input class="input mono" data-ins-field="literalFind" value="' + esc(ins ? ins.litFind || '' : '') + '" placeholder="timeout: 30" spellcheck="false" aria-label="查找（字面量）">' +
       '<span class="label">替换为</span>' +
-      '<input class="input mono" data-ins-field="literalReplace" value="' + esc(ins.litReplace || '') + '" placeholder="timeout: 45" spellcheck="false" aria-label="替换为">' +
+      '<input class="input mono" data-ins-field="literalReplace" value="' + esc(ins ? ins.litReplace || '' : '') + '" placeholder="timeout: 45" spellcheck="false" aria-label="替换为">' +
     '</div>' +
     '<div class="opt-row">' +
-      '<div class="opt"><button type="button" class="switch' + (caseSensitive ? ' on' : '') + '" data-action="toggle-lit-case" data-id="' + esc(ins.id) + '" aria-pressed="' + caseSensitive + '" aria-label="区分大小写"></button><span>区分大小写</span></div>' +
-      '<div class="opt"><button type="button" class="switch' + (wholeWord ? ' on' : '') + '" data-action="toggle-lit-word" data-id="' + esc(ins.id) + '" aria-pressed="' + wholeWord + '" aria-label="全字匹配"></button><span>全字匹配</span></div>' +
-      '<div class="opt"><button type="button" class="switch' + (firstOnly ? ' on' : '') + '" data-action="toggle-lit-first" data-id="' + esc(ins.id) + '" aria-pressed="' + firstOnly + '" aria-label="仅替换每行首次出现"></button><span>仅替换每行首次出现</span></div>' +
-      '<div class="opt"><button type="button" class="btn btn-sm btn-sec" data-action="ins-submode" data-mode="sed">需要正则？切到 sed</button></div>' +
+      '<div class="opt"><button type="button" class="switch' + (caseSensitive ? ' on' : '') + '" data-action="toggle-lit-case" data-id="' + esc(id) + '" aria-pressed="' + caseSensitive + '" aria-label="区分大小写"></button><span>区分大小写</span></div>' +
+      '<div class="opt"><button type="button" class="switch' + (wholeWord ? ' on' : '') + '" data-action="toggle-lit-word" data-id="' + esc(id) + '" aria-pressed="' + wholeWord + '" aria-label="全字匹配"></button><span>全字匹配</span></div>' +
+      '<div class="opt"><button type="button" class="switch' + (firstOnly ? ' on' : '') + '" data-action="toggle-lit-first" data-id="' + esc(id) + '" aria-pressed="' + firstOnly + '" aria-label="仅替换每行首次出现"></button><span>仅替换每行首次出现</span></div>' +
+      '<div class="opt"><button type="button" class="btn btn-sm btn-sec" data-action="text-submode" data-mode="sed">需要正则？切到 sed</button></div>' +
     '</div>' +
     '<div class="warn-bar">' + ic('info') +
       ' 字面量替换不做转义、也不会匹配正则元字符；需要正则或分组替换时切到 <code>sed（高级）</code>。</div>' +
     '</div>';
+}
+
+/** sed 子模式编辑区（每条指令一份，行号 gutter + 高亮影子 + 透明 textarea + 替换为）。 */
+
+function sedEditorHtml(ins) {
+  const pattern = ins ? String(ins.pattern || '') : '';
+  const lines = pattern.split('\n');
+  const nums = lines.map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
+  const taH = Math.max(3, lines.length) * 1.55 + 'em';
+  return '<div class="expr-area">' +
+    '<div class="field-label">sed 表达式（JS 正则）</div>' +
+    '<div class="big-code">' +
+      '<div class="gutter" aria-hidden="true">' + nums + '</div>' +
+      '<div class="code-wrap">' +
+        '<pre class="code-hl" data-sed-hl aria-hidden="true">' + esc(pattern) + '</pre>' +
+        '<textarea class="yq-textarea" data-ins-field="sedPattern" spellcheck="false" style="height:' + taH + '" aria-label="sed 表达式">' + esc(pattern) + '</textarea>' +
+      '</div>' +
+    '</div>' +
+    '<div class="text-fields">' +
+      '<span class="label">替换为</span>' +
+      '<input class="input mono" data-ins-field="sedReplacement" value="' + esc(ins ? ins.replacement || '' : '') + '" placeholder="$1timeout: 45（$1..$9 反向引用，留空即删除命中）" spellcheck="false" aria-label="替换为">' +
+    '</div>' +
+    '<div class="hint-line">一条指令一条正则<span class="dot">·</span>多条规则点「添加指令」<span class="dot">·</span>不支持跨行匹配<span class="dot">·</span>仅注入表达式，不注入 Shell 命令</div>' +
+    '</div>';
+}
+
+/** 文本指令面板外壳：一条指令一个面板（带序号 + 删除），data-id 供事件定位。 */
+
+function textPanelHtml(ins, idx, bodyHtml) {
+  const head = ins
+    ? '<div class="tp-head"><span class="tp-title">指令 ' + (idx + 1) + '</span><span class="spacer"></span>' +
+      '<button type="button" class="icon-btn" data-action="del-ins" data-id="' + esc(ins.id) + '" aria-label="删除该指令" title="删除指令">' + ic('trash') + '</button></div>'
+    : '';
+  return '<div class="text-panel" data-ins-row="1" data-id="' + esc(ins ? ins.id : '') + '">' + head + bodyHtml + '</div>';
 }
 
 function renderInsRow(ins) {
@@ -167,11 +212,8 @@ function renderInsRow(ins) {
 
   let scopeCtrl;
   if (structured) {
-    const fmt = ins.format || (fs.mode === 'fixed' ? fs.format : 'json');
-    scopeCtrl = '<div class="seg" role="group" aria-label="目标格式（决定该指令固定扩展名）">' +
-      '<button type="button" class="seg-btn" data-action="ins-format" data-id="' + esc(ins.id) + '" data-format="json" aria-pressed="' + (fmt === 'json') + '" title="固定为 *.json, *.jsonc">JSON</button>' +
-      '<button type="button" class="seg-btn" data-action="ins-format" data-id="' + esc(ins.id) + '" data-format="yaml" aria-pressed="' + (fmt === 'yaml') + '" title="固定为 *.yaml, *.yml">YAML</button>' +
-      '</div>';
+    scopeCtrl = '<span class="ins-scope-static" title="结构化规则不区分 JSON / YAML：按文件扩展名自动选解析器，作用于你勾选的文件">' +
+      ic('globe') + ' JSON + YAML</span>';
   } else {
     scopeCtrl = '<button type="button" class="ins-scope-btn" data-action="toggle-ins-scope" data-id="' + esc(ins.id) + '" aria-expanded="' + (S.scopeEditId === ins.id) + '" title="编辑该指令适用扩展名（fileScope）">' +
       ic('globe') + ' ' + esc(scopeText(fs)) + ' ' + ic(S.scopeEditId === ins.id ? 'chevron-down' : 'chevron-right') + '</button>';
@@ -192,7 +234,7 @@ function renderInsRow(ins) {
     : '<input class="ins-flags" type="text" data-ins-field="flags" value="' + esc(ins.flags || '') + '" placeholder="g" aria-label="正则标志 g/i/m" title="仅接受 g / i / m 组合；无 g 时仅替换首个命中">';
 
   const meta1 = (structured ? ic('bracket-dot') + ' 结构化' : ic('regex') + ' 文本 sed');
-  const meta2 = ic(fs.mode === 'fixed' ? 'lock' : 'globe') + ' ' + esc(scopeText(fs));
+  const meta2 = ic('globe') + ' ' + esc(scopeText(fs));
   const meta3 = structured ? '路径：$.a.b[0].c / $.items[*].name'
     : (opVal === 'deleteLine' ? '删除匹配整行（含换行符）' : 'JS 正则 · $1..$9 反向引用');
 
@@ -357,45 +399,22 @@ export function renderInstructions() {
     '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' 添加' + (eng === 'structured' ? (S.insSubMode === 'expr' ? '指令' : '操作') : '指令') + '</button>' +
     '<button type="button" class="btn btn-sm" data-action="load-example">' + ic('symbol-function') + ' 载入示例</button>' +
     '</div>';
-  if (eng === 'text' && S.textSubMode !== 'sed') {
-    // 0.2.9：字面量子模式 → 专属面板（查找/替换为 + 三个开关）
-    const litIns = S.instructions.find(function (i) { return i.engine === 'text' && i.literal; });
-    if (litIns) {
-      html += literalPanelHtml(litIns);
+  if (eng === 'text') {
+    // 0.2.9：一条文本指令一个面板；当前子模式决定面板形态（字面量 / sed）
+    const literal = S.textSubMode !== 'sed';
+    const panels = list.filter(function (i) { return literal ? i.literal === true : !i.literal; });
+    const hidden = list.length - panels.length;
+    if (panels.length) {
+      html += panels.map(function (ins, idx) {
+        return textPanelHtml(ins, idx, literal ? literalPanelHtml(ins) : sedEditorHtml(ins));
+      }).join('');
     } else {
-      html += '<div class="text-literal">' +
-        '<div class="text-fields">' +
-          '<span class="label">查找</span>' +
-          '<input class="input mono" data-ins-field="literalFind" value="" placeholder="timeout: 30" spellcheck="false" aria-label="查找（字面量）">' +
-          '<span class="label">替换为</span>' +
-          '<input class="input mono" data-ins-field="literalReplace" value="" placeholder="timeout: 45" spellcheck="false" aria-label="替换为">' +
-        '</div>' +
-        '<div class="opt-row">' +
-          '<div class="opt"><button type="button" class="switch on" data-action="toggle-lit-case" aria-pressed="true" aria-label="区分大小写"></button><span>区分大小写</span></div>' +
-          '<div class="opt"><button type="button" class="switch" data-action="toggle-lit-word" aria-pressed="false" aria-label="全字匹配"></button><span>全字匹配</span></div>' +
-          '<div class="opt"><button type="button" class="switch" data-action="toggle-lit-first" aria-pressed="false" aria-label="仅替换每行首次出现"></button><span>仅替换每行首次出现</span></div>' +
-          '<div class="opt"><button type="button" class="btn btn-sm btn-sec" data-action="text-submode" data-mode="sed">需要正则？切到 sed</button></div>' +
-        '</div>' +
-        '<div class="warn-bar">' + ic('info') +
-          ' 字面量替换不做转义、也不会匹配正则元字符；需要正则或分组替换时切到 <code>sed（高级）</code>。</div>' +
-        '</div>';
+      html += textPanelHtml(null, 0, literal ? literalPanelHtml(null) : sedEditorHtml(null));
     }
-  } else if (eng === 'text' && S.textSubMode === 'sed') {
-    // 0.2.9：sed 子模式 → 表达式代码区（每行一条 JS 正则替换）
-    const sedIns = S.instructions.find(function (i) { return i.engine === 'text' && !i.literal; });
-    html += '<div class="expr-area">' +
-      '<div class="field-label">sed 表达式（每行一条）</div>' +
-      '<div class="big-code">' +
-        '<div class="gutter" aria-hidden="true">' +
-          (sedIns && sedIns.pattern ? String(sedIns.pattern).split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('') : '<div>1</div>') +
-        '</div>' +
-        '<div class="code-wrap">' +
-          '<pre class="code-hl" id="sed-hl" aria-hidden="true">' + esc(sedIns ? sedIns.pattern : '') + '</pre>' +
-          '<textarea class="yq-textarea" id="sed-input" data-ins-field="sedPattern" spellcheck="false" style="height:' + ((sedIns && sedIns.pattern ? Math.max(3, String(sedIns.pattern).split('\n').length) : 3) * 1.55) + 'em" aria-label="sed 表达式">' + esc(sedIns ? sedIns.pattern : '') + '</textarea>' +
-        '</div>' +
-      '</div>' +
-      '<div class="hint-line">每行独立执行<span class="dot">·</span>不支持跨行匹配<span class="dot">·</span>仅注入表达式，不注入 Shell 命令</div>' +
-      '</div>';
+    if (hidden > 0) {
+      html += '<div class="sec-note">' + ic('info') + ' 另有 ' + hidden + ' 条指令在「' +
+        (literal ? 'sed（高级）' : '字面量') + '」子模式下，此处未显示（仍会生效）。</div>';
+    }
   } else if (eng === 'structured' && S.insSubMode === 'expr') {
     // 0.2.8：原型 big-code 编辑器（行号 + 高亮影子 + 透明 textarea）
     const yqIns = S.instructions.find(function (i) { return i.yqScript !== undefined; });

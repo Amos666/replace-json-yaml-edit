@@ -25,17 +25,16 @@ test('searchIncludeGlob：fileScope=all 无法收窄', () => {
   assert.equal(searchIncludeGlob([ins({ mode: 'all' })]), '**/*');
 });
 
-test('searchIncludeGlob：固定格式收窄为对应扩展名', () => {
-  assert.equal(searchIncludeGlob([ins({ mode: 'fixed', format: 'json' })]), '**/*.{json,jsonc}');
-  assert.equal(searchIncludeGlob([ins({ mode: 'fixed', format: 'yaml' })]), '**/*.{yaml,yml}');
+test('searchIncludeGlob：structured 收窄为四类结构化扩展名', () => {
+  assert.equal(searchIncludeGlob([ins({ mode: 'structured' })]), '**/*.{json,jsonc,yaml,yml}');
 });
 
-test('searchIncludeGlob：多条固定格式合并为 brace 列表', () => {
+test('searchIncludeGlob：structured 与 custom 合并为 brace 列表', () => {
   const glob = searchIncludeGlob([
-    ins({ mode: 'fixed', format: 'json' }),
-    ins({ mode: 'fixed', format: 'yaml' }),
+    ins({ mode: 'structured' }),
+    ins({ mode: 'custom', include: ['*.json'] }),
   ]);
-  assert.equal(glob, '{**/*.{json,jsonc},**/*.{yaml,yml}}');
+  assert.equal(glob, '{**/*.{json,jsonc,yaml,yml},**/*.json}');
 });
 
 test('searchIncludeGlob：custom 扩展名、通配与相对路径都保留', () => {
@@ -56,8 +55,8 @@ test('searchIncludeGlob：custom 空 include 等同全部文件', () => {
 
 test('searchIncludeGlob：只统计启用指令，忽略禁用项', () => {
   const glob = searchIncludeGlob([
-    ins({ mode: 'fixed', format: 'json' }),
+    ins({ mode: 'structured' }),
     ins({ mode: 'all' }, false),
   ]);
-  assert.equal(glob, '**/*.{json,jsonc}');
+  assert.equal(glob, '**/*.{json,jsonc,yaml,yml}');
 });

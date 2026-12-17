@@ -21,10 +21,6 @@ function makeId(): string {
   return `yq${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function fmt(): 'json' | 'yaml' {
-  return 'yaml'; // 表达式模式默认 YAML（可在 UI 切换；此处保持简单）
-}
-
 /**
  * 解析 yq 子集文本（每行一条语句，# 注释、空行忽略）。
  */
@@ -40,8 +36,8 @@ export function parseYqSubset(src: string): YqParseResult {
     if (del) {
       const path = del[1].startsWith('.') || del[1].startsWith('$') ? del[1] : `$.${del[1]}`;
       instructions.push({
-        id: makeId(), enabled: true, engine: 'structured', format: fmt(),
-        fileScope: { mode: 'fixed', format: fmt() }, kind: 'delete', path,
+        id: makeId(), enabled: true, engine: 'structured', 
+        fileScope: { mode: 'structured' }, kind: 'delete', path,
       });
       return;
     }
@@ -54,21 +50,21 @@ export function parseYqSubset(src: string): YqParseResult {
       if (op === '+=') {
         // 追加/相加：用 0.2.6 valueExpr 表达 "原值 + rhs"
         instructions.push({
-          id: makeId(), enabled: true, engine: 'structured', format: fmt(),
-          fileScope: { mode: 'fixed', format: fmt() }, kind: 'set', path,
+          id: makeId(), enabled: true, engine: 'structured', 
+          fileScope: { mode: 'structured' }, kind: 'set', path,
           valueExpr: `${path} + ${rhs}`,
         });
       } else {
         // 纯字面量：写到 value；含 ${...} 或引号的当表达式
         if (/\$\{|\+|-|\*|\/|concat\(/.test(rhs)) {
           instructions.push({
-            id: makeId(), enabled: true, engine: 'structured', format: fmt(),
-            fileScope: { mode: 'fixed', format: fmt() }, kind: 'set', path, valueExpr: rhs,
+            id: makeId(), enabled: true, engine: 'structured', 
+            fileScope: { mode: 'structured' }, kind: 'set', path, valueExpr: rhs,
           });
         } else {
           instructions.push({
-            id: makeId(), enabled: true, engine: 'structured', format: fmt(),
-            fileScope: { mode: 'fixed', format: fmt() }, kind: 'set', path, value: rhs,
+            id: makeId(), enabled: true, engine: 'structured', 
+            fileScope: { mode: 'structured' }, kind: 'set', path, value: rhs,
           });
         }
       }

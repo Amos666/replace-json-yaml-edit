@@ -1026,14 +1026,12 @@ export class PanelController {
       void vscode.window.showInformationMessage(`${DISPLAY_NAME}：该命令仅支持 .json/.jsonc/.yaml/.yml 文件。`);
       return;
     }
-    const format: 'json' | 'yaml' = isYaml ? 'yaml' : 'json';
     const key = this.cursorKey(editor);
     const ins: Instruction = {
       id: genInsId(),
       enabled: true,
       engine: 'structured',
-      fileScope: { mode: 'fixed', format },
-      format,
+      fileScope: { mode: 'structured' },
       kind: 'set',
       path: key ? pathToString([key]) : '$',
       value: '',

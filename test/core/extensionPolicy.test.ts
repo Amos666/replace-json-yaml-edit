@@ -6,18 +6,19 @@ import {
   scopeToGlob,
   validateInstruction,
   FIXED_EXTS,
+  STRUCTURED_EXTS,
 } from '../../src/core/index.ts';
+import { structuredFormatOf } from '../../src/core/extensionPolicy.ts';
 import type { FileScope, Instruction } from '../../src/core/index.ts';
 
 const f = (name: string) => ({ path: `src/${name}`, name });
 
-function ins(id: string, scope: FileScope, enabled = true, format?: 'json' | 'yaml'): Instruction {
+function ins(id: string, scope: FileScope, enabled = true): Instruction {
   return {
     id,
     enabled,
-    engine: scope.mode === 'fixed' ? 'structured' : 'text',
+    engine: scope.mode === 'structured' ? 'structured' : 'text',
     fileScope: scope,
-    ...(format ? { format } : {}),
   };
 }
 
@@ -26,20 +27,23 @@ function setOf(x: Set<string> | 'all'): string[] {
   return [...(x as Set<string>)].sort();
 }
 
-test('§10.7 fixed/json：.json/.jsonc/.JSON 命中，其他不命中', () => {
-  const s: FileScope = { mode: 'fixed', format: 'json' };
-  for (const n of ['a.json', 'a.jsonc', 'A.JSON', 'a.config.json']) {
+test('§10.7 structured：.json/.jsonc/.yaml/.yml（大小写不敏感）命中，其他不命中', () => {
+  const s: FileScope = { mode: 'structured' };
+  for (const n of ['a.json', 'a.jsonc', 'A.JSON', 'a.config.json', 'a.yaml', 'a.yml', 'A.YML']) {
     assert.equal(matchScope(f(n), s), true, n);
   }
-  for (const n of ['a.yaml', 'a.py', 'Dockerfile', '.env']) {
+  for (const n of ['a.py', 'a.txt', 'Dockerfile', '.env']) {
     assert.equal(matchScope(f(n), s), false, n);
   }
 });
 
-test('§10.7 fixed/yaml：.yaml/.yml/.YML 命中，.json 不命中', () => {
-  const s: FileScope = { mode: 'fixed', format: 'yaml' };
-  for (const n of ['a.yaml', 'a.yml', 'A.YML']) assert.equal(matchScope(f(n), s), true, n);
-  assert.equal(matchScope(f('a.json'), s), false);
+test('§10.7 structuredFormatOf：按扩展名选解析器，非结构化后缀返回 null', () => {
+  assert.equal(structuredFormatOf('a.json'), 'json');
+  assert.equal(structuredFormatOf('a.jsonc'), 'json');
+  assert.equal(structuredFormatOf('a.yaml'), 'yaml');
+  assert.equal(structuredFormatOf('dir/a.YML'), 'yaml');
+  assert.equal(structuredFormatOf('a.txt'), null);
+  assert.equal(structuredFormatOf('Dockerfile'), null);
 });
 
 test('§10.7 all：所有文件（含点文件、无扩展名）命中', () => {
@@ -77,41 +81,38 @@ test('§10.7 custom exclude 优先于 include；空 include = 全部（除 exclu
 });
 
 test('§10.7 candidateExtensions：并集 / all / 禁用指令不计入', () => {
-  const json = ins('j', { mode: 'fixed', format: 'json' }, true, 'json');
-  const yaml = ins('y', { mode: 'fixed', format: 'yaml' }, true, 'yaml');
+  const structuredIns = ins('s', { mode: 'structured' });
   const all = ins('a', { mode: 'all' });
   const custom = ins('c', { mode: 'custom', include: ['env', 'sh'] });
   const disabled = ins('d', { mode: 'all' }, false);
 
-  assert.deepEqual(setOf(candidateExtensions([json])), ['json', 'jsonc']);
-  assert.deepEqual(setOf(candidateExtensions([json, yaml])), ['json', 'jsonc', 'yaml', 'yml']);
-  assert.equal(candidateExtensions([json, all]), 'all');
+  assert.deepEqual(setOf(candidateExtensions([structuredIns])), ['json', 'jsonc', 'yaml', 'yml']);
+  assert.equal(candidateExtensions([structuredIns, all]), 'all');
   assert.deepEqual(setOf(candidateExtensions([disabled])), []);
   assert.deepEqual(setOf(candidateExtensions([disabled, custom])), ['env', 'sh']);
 });
 
-test('§10.7 scopeToGlob：fixed / custom / all', () => {
-  assert.deepEqual(scopeToGlob({ mode: 'fixed', format: 'json' }), ['**/*.{json,jsonc}']);
-  assert.deepEqual(scopeToGlob({ mode: 'fixed', format: 'yaml' }), ['**/*.{yaml,yml}']);
+test('§10.7 scopeToGlob：structured / custom / all', () => {
+  assert.deepEqual(scopeToGlob({ mode: 'structured' }), ['**/*.{json,jsonc,yaml,yml}']);
   assert.deepEqual(scopeToGlob({ mode: 'custom', include: ['py', 'sh'] }), ['**/*.{py,sh}']);
   assert.deepEqual(scopeToGlob({ mode: 'all' }), []);
 });
 
-test('§10.7 format 与 fileScope 一致性校验（不一致报错，不静默）', () => {
-  assert.equal(validateInstruction(ins('ok', { mode: 'fixed', format: 'json' }, true, 'json')), null);
-  assert.match(validateInstruction(ins('bad', { mode: 'fixed', format: 'json' }, true, 'yaml')) ?? '', /不一致/);
-  const txtFixed: Instruction = {
-    id: 'txt', enabled: true, engine: 'text', fileScope: { mode: 'fixed', format: 'json' },
+test('§10.7 引擎与 fileScope 一致性校验（不一致报错，不静默）', () => {
+  assert.equal(validateInstruction(ins('ok', { mode: 'structured' })), null);
+  assert.equal(validateInstruction(ins('txt', { mode: 'all' })), null);
+  const txtStructured: Instruction = {
+    id: 'txt', enabled: true, engine: 'text', fileScope: { mode: 'structured' },
   };
-  assert.match(validateInstruction(txtFixed) ?? '', /文本指令/);
+  assert.match(validateInstruction(txtStructured) ?? '', /文本指令/);
   const badStructured: Instruction = {
-    id: 'bad2', enabled: true, engine: 'structured', format: 'json',
-    fileScope: { mode: 'all' },
+    id: 'bad', enabled: true, engine: 'structured', fileScope: { mode: 'all' },
   };
-  assert.match(validateInstruction(badStructured) ?? '', /fixed/);
+  assert.match(validateInstruction(badStructured) ?? '', /structured/);
 });
 
-test('FIXED_EXTS 固定映射', () => {
+test('FIXED_EXTS / STRUCTURED_EXTS 映射', () => {
   assert.deepEqual(FIXED_EXTS.json, ['json', 'jsonc']);
   assert.deepEqual(FIXED_EXTS.yaml, ['yaml', 'yml']);
+  assert.deepEqual([...STRUCTURED_EXTS], ['json', 'jsonc', 'yaml', 'yml']);
 });

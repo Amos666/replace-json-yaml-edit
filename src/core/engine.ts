@@ -1,5 +1,5 @@
 import type { FileChangePlan, Instruction, MinimalPatch } from './types.ts';
-import { matchScope } from './extensionPolicy.ts';
+import { matchScope, structuredFormatOf } from './extensionPolicy.ts';
 import { planJsonc } from './jsoncAdapter.ts';
 import { planYaml } from './yamlAdapter.ts';
 import { planText } from './textAdapter.ts';
@@ -46,14 +46,15 @@ export function planFile(
       yqErrors.push(...r.errors);
     } else expanded.push(ins);
   }
-  const jsonIns = expanded.filter(i => i.engine === 'structured' && i.format === 'json');
-  const yamlIns = expanded.filter(i => i.engine === 'structured' && i.format === 'yaml');
+  // 结构化指令不再声明目标格式：按文件扩展名选解析器，用户勾选哪些结构化文件就改哪些
+  const fileFormat = structuredFormatOf(fileName);
+  const structIns = expanded.filter(i => i.engine === 'structured');
+  const jsonIns = fileFormat === 'json' ? structIns : [];
+  const yamlIns = fileFormat === 'yaml' ? structIns : [];
   const textIns = expanded.filter(i => i.engine === 'text');
   const format: FileChangePlan['format'] = textIns.length
     ? 'text'
-    : jsonIns.length
-      ? 'json'
-      : 'yaml';
+    : fileFormat ?? 'json';
 
   const patches: MinimalPatch[] = [];
   const parseErrors: string[] = [...yqErrors];
@@ -97,9 +98,14 @@ export function planFile(
   }
   // 文本指令不受结构化解析失败影响，照常执行（§5.4）
   if (textIns.length) {
-    const r = planText(text, textIns, { maxMatches: opts.maxMatches, maxBytes: opts.maxBytes });
-    patches.push(...r.patches);
-    if (r.skipReason) parseErrors.push(r.skipReason);
+    try {
+      const r = planText(text, textIns, { maxMatches: opts.maxMatches, maxBytes: opts.maxBytes });
+      patches.push(...r.patches);
+      if (r.skipReason) parseErrors.push(r.skipReason);
+      if (r.errors) parseErrors.push(...r.errors);
+    } catch (e) {
+      parseErrors.push(`文本指令规划失败：${(e as Error).message}（已跳过）`);
+    }
   }
 
   const conflicts = detectConflicts(patches);

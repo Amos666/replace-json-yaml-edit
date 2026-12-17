@@ -147,15 +147,12 @@ function advancedFilterHtml() {
 
 function chipsHtml() {
   const chips = ['*.yaml', '*.yml', '*.json', '*.env', '*.py', '*.md'];
-  const tf = S.targetFormat;
-  // 快捷片是「大概范围」：与当前目标格式固定扩展名同义的才算兼容（*.yaml ↔ *.yml）。
-  const compatible = tf === 'json' ? ['*.json']
-    : tf === 'yaml' ? ['*.yaml', '*.yml']
-      : chips;
+  // 结构化修改只作用于 .json/.jsonc/.yaml/.yml；文本（sed）模式不限制后缀。
+  const structured = S.targetFormat !== 'sed';
   return chips.map(function (c) {
-    const disabled = compatible.indexOf(c) < 0;
+    const disabled = structured && ['yaml', 'yml', 'json'].indexOf(c.slice(2)) < 0;
     const why = disabled
-      ? ('当前目标格式 ' + (tf === 'json' ? 'JSON 固定为 *.json / *.jsonc' : 'YAML 固定为 *.yaml / *.yml') + '，与 ' + c + ' 不兼容')
+      ? ('结构化修改只支持 .json / .jsonc / .yaml / .yml，与 ' + c + ' 不兼容')
       : '';
     return '<button type="button" class="chip" data-action="chip" data-value="' + esc(c) + '"' +
       (disabled ? ' aria-disabled="true"' : '') + ' title="' + esc(why || ('点击填入筛选条件 ' + c)) + '">' + esc(c) + '</button>';

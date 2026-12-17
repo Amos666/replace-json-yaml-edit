@@ -270,7 +270,7 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
   const parseErrors: string[] = [];
   const insertPatches = new Set<MinimalPatch>();
   for (const ins of instructions) {
-    if (ins.engine !== 'structured' || ins.format !== 'json') continue;
+    if (ins.engine !== 'structured') continue;
     if (!ins.path) continue;
 
     const tokens = compilePath(ins.path);

@@ -84,7 +84,7 @@ export function searchIncludeGlob(instructions: Instruction[]): string {
   };
 
   for (const scope of scopes) {
-    if (scope.mode === 'fixed') {
+    if (scope.mode === 'structured') {
       globs.add(scopeToGlob(scope)[0]);
     } else if (scope.mode === 'custom') {
       for (const e of scope.include ?? []) addNamed(e);
