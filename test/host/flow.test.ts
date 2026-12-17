@@ -55,6 +55,7 @@ registerHooks({
 
 const stub = await import('./vscodeStub.ts');
 const { PanelController } = await import('../../src/controllers/controller.ts');
+type TreeNode = import('../../src/shared/protocol.ts').TreeNode;
 
 type AnyMsg = Record<string, unknown>;
 
@@ -593,35 +594,16 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
       `改值后变更计数应为 3，概览：${ui.q('#ov-stats')?.textContent}`,
     );
 
-    // 第 ③ 步结果区要渲染出变更文件（0.2.1：只读树状目录，无勾选框）
+    // 第 ③ 步结果区：0.2.12 对齐原型 §2.3 —— 只保留文件 diff 预览（无第二棵结果树，
+    // 变更文件清单由侧栏 TreeView 行尾徽标承载）
     assert.ok(!ui.q('#sec-results')?.classList.contains('wizard-hidden'), '第 ③ 步应显示结果区');
-    const resultTree = ui.q('#group-changes');
-    assert.ok(resultTree, '应有变更文件树容器');
-    assert.equal(resultTree?.getAttribute('role'), 'tree', '结果树应使用 tree role 与主树统一');
-    const fileRows = ui.win.document.querySelectorAll('#group-changes .tree-row.is-file');
-    assert.equal(fileRows.length, 3, `结果树应列出 3 个变更文件，实际 ${fileRows.length}`);
-    assert.equal(
-      ui.win.document.querySelectorAll('#group-changes .tri').length, 0,
-      '结果树不应有任何勾选框（只读）',
-    );
+    assert.equal(ui.q('#group-changes'), null, '结果区不应再有第二棵只读结果树');
+    assert.ok(ui.q('.preview-head'), '应有结果预览头（计数 pill）');
     // 0.2.5：改值进第③步后，宿主应主动推送新 diff（无需手点「预览全部 Diff」），
     // 右侧 Diff 区在未手动预览前就应显示新值，而不是上一轮的旧内容。
     await until(
       () => /new:v3/.test(ui.q('#results-body .diff-scroll')?.textContent ?? ''),
       '进入第③步后右侧 Diff 应已自动刷新为新值（宿主主动推送）',
-    );
-    const toggle = ui.q('#group-changes [data-action="result-toggle-dir"]') as HTMLElement | null;
-    assert.ok(toggle, '结果树目录应可展开/折叠');
-    const dirRows = ui.win.document.querySelectorAll('#group-changes .tree-row.is-dir').length;
-    assert.ok(dirRows > 0, '结果树应渲染目录层级');
-    // 折叠后文件行减少、再展开恢复
-    toggle!.click();
-    const collapsed = ui.win.document.querySelectorAll('#group-changes .tree-row.is-file').length;
-    assert.ok(collapsed < 3, `折叠目录后文件行应减少，实际 ${collapsed}`);
-    (ui.q('#group-changes [data-action="result-toggle-dir"]') as HTMLElement).click();
-    await until(
-      () => ui.win.document.querySelectorAll('#group-changes .tree-row.is-file').length === 3,
-      '再次展开应恢复 3 个文件行',
     );
 
     // 预览 diff：显示的必须是新值
@@ -630,18 +612,6 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     const diffText = ui.q('#results-body')?.textContent ?? '';
     assert.match(diffText, /new:v3/, 'diff 预览应包含新值 new:v3');
     assert.doesNotMatch(diffText.slice(0, 4000), /new:v2/, 'diff 预览不应残留旧值');
-
-    // 0.2.2：双击结果树文件行 → 右侧 Diff 视图即时切换到该文件
-    const treeFiles = [...ui.win.document.querySelectorAll('#group-changes .tree-row.is-file')];
-    assert.ok(treeFiles.length >= 2, '结果树应有多个变更文件可切换');
-    const second = treeFiles[1] as HTMLElement;
-    const secondPath = second.getAttribute('data-rpath') || '';
-    const secondUri = second.getAttribute('data-diff-uri') || '';
-    assert.ok(secondUri, '结果树文件行应带 data-diff-uri 用于切换 diff');
-    second.dispatchEvent(new ui.win.MouseEvent('dblclick', { bubbles: true }));
-    const title = ui.q('#results-body .diff-title')?.textContent ?? '';
-    assert.ok(title.includes(secondPath.split('/').pop() || secondPath),
-      `双击后右侧 Diff 标题应指向 ${secondPath}，实际「${title}」`);
 
     // 应用
     const applyBtn = ui.q('[data-action="apply"]') as HTMLElement | null;
@@ -1144,7 +1114,7 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
     ],
   }] });
   assert.ok(w.document.querySelector('.preview-head .pill'), '应有结果预览 pill');
-  assert.ok(/在左侧树中点选文件查看差异/.test(w.document.body.textContent || ''), '应有「点选文件查看差异」提示');
+  assert.ok(/双击左侧文件：无修改看原文，有修改看对比/.test(w.document.body.textContent || ''), '应有「双击看原文/对比」提示');
   assert.ok(w.document.querySelector('.diff-line .word-del'), '删除行应有 word-del 红底高亮');
   assert.ok(w.document.querySelector('.diff-line .word-add'), '新增行应有 word-add 绿底高亮');
   assert.ok(w.document.querySelector('.diff-foot'), '应有 diff-foot 备份提示');
@@ -1235,6 +1205,117 @@ test('0.2.10 侧栏过滤 API 与生产 Webview 无筛选区', async () => {
   assert.equal(controller.getSidebarFilterText(), '', '清除过滤后 filter 串为空');
 });
 
+/* ── 0.2.14 侧栏过滤框直接过滤树显示：不匹配的行隐藏，勾选态不变 ── */
+test('0.2.14 getSidebarNodes 按过滤框显示过滤树', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+  await controller.sidebarRefresh();
+
+  const rels = (nodes: TreeNode[]): string[] => {
+    const out: string[] = [];
+    const walk = (list: typeof nodes): void => {
+      for (const n of list) {
+        if (n.kind === 'file') out.push(n.path);
+        walk(n.children ?? []);
+      }
+    };
+    walk(nodes);
+    return out.sort();
+  };
+
+  // 无过滤 → 全量树
+  const all = rels(controller.getSidebarNodes());
+  assert.ok(all.length >= 4, '无过滤应返回全部文件（实际 ' + all.length + '）');
+  assert.ok(all.includes('config/app.yaml'), '无过滤应含 config/app.yaml');
+
+  // 关键词过滤 bbb → 只剩 aaa/bbbb 下两个文件，config 目录整枝隐藏
+  controller.sidebarSetFilter('bbb');
+  const bbb = rels(controller.getSidebarNodes());
+  assert.deepEqual(bbb, ['aaa/bbbb/xs1.yml', 'aaa/bbbb/xs2.yml'], '过滤 bbb 应只留 aaa/bbbb 下文件');
+  const dirNames = controller.getSidebarNodes().map((n) => n.name);
+  assert.ok(!dirNames.includes('config'), '不匹配的目录整枝隐藏');
+
+  // 排除 !bbb → 其余文件保留
+  controller.sidebarSetFilter('!bbb');
+  const notBbb = rels(controller.getSidebarNodes());
+  assert.ok(notBbb.includes('config/app.yaml'), '排除 bbb 后应保留 config/app.yaml');
+  assert.ok(!notBbb.some((p) => p.startsWith('aaa/bbbb/')), '排除 bbb 后不应有 aaa/bbbb 文件');
+
+  // 清除 → 恢复全量
+  controller.sidebarSetFilter('');
+  assert.equal(rels(controller.getSidebarNodes()).length, all.length, '清除过滤后恢复全量树');
+});
+
+/* ── 0.2.14 结果预览双击：无改动显原文，输入指令命中后显修改前后对比 ── */
+test('0.2.14 结果预览：无改动显原文，命中指令后显对比', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+    acquireVsCodeApi?: unknown;
+  };
+  const posted: Array<Record<string, unknown>> = [];
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: Record<string, unknown>) => { posted.push(m); },
+    getState: () => null, setState: () => {},
+  });
+  const panelJs = await bundleWebview();
+  w.eval(panelJs);
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  msg('init', {
+    title: 't', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [],
+    flat: [{ uri: 'file:///plain.yml', path: 'plain.yml', ext: 'yml', checked: true, changeCount: 0, instructionCount: 0, applicable: true, name: 'plain.yml', hitRanges: [], parseErrors: [], conflictIds: [], scanned: true }],
+    counts: { changes: 0, files: 1, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 1, total: 1 },
+    phase: 'results',
+  });
+
+  // 双击无改动文件 → webview 请求宿主读原文（into=results），结果区出现原始内容面板
+  msg('focusDiff', { uri: 'file:///plain.yml' });
+  const req = posted.find((m) => m.type === 'previewFile') as { into?: string; uri?: string; path?: string } | undefined;
+  assert.ok(req, '应向宿主请求原始文件内容');
+  assert.equal(req!.into, 'results', '请求应标记 into=results');
+  assert.equal(req!.path, 'plain.yml');
+  assert.match(w.document.body.textContent || '', /正在读取原始文件/, '结果区应立即给出读取中面板');
+
+  // 宿主回发原文 → 行号 + 只读文本渲染，且不出现 diff 删除行
+  msg('fileContent', { uri: 'file:///plain.yml', path: 'plain.yml', ext: 'yml', text: 'name: demo\nimage: old:v1\n', truncated: false, into: 'results' });
+  const pane = w.document.querySelector('.preview-block');
+  assert.ok(pane && /原始文件/.test(pane.textContent || ''), '结果区应有原始内容面板');
+  assert.ok(!pane!.querySelector('.diff-line.del'), '无改动不应有删除行');
+  assert.match(pane!.textContent || '', /name: demo/, '应显示原文件文本');
+  assert.ok(pane!.querySelector('.gutter'), '原始内容应有行号 gutter');
+
+  // 指令命中该文件 → 自动切到修改前后对比
+  msg('preview', { diffs: [{
+    uri: 'file:///plain.yml', path: 'plain.yml', failed: false,
+    lines: [
+      { kind: 'ctx', oldNo: 1, newNo: 1, text: 'name: demo' },
+      { kind: 'remove', oldNo: 2, newNo: null, text: 'image: old:v1' },
+      { kind: 'add', oldNo: null, newNo: 2, text: 'image: new:v2' },
+    ],
+  }] });
+  const pane2 = w.document.querySelector('.preview-block');
+  assert.ok(pane2 && pane2!.querySelector('.diff-line.del'), '命中指令后应显示对比（删除行）');
+  assert.ok(!/原始文件 · 尚无修改/.test(pane2!.textContent || ''), '原文 pill 应消失');
+  dom.window.close();
+});
+
 /* ── 0.2.11 侧栏改为按原型 HTML 渲染的 WebviewView（防止退回只改标题/注脚的假对齐） ── */
 test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', async () => {
   const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'controllers', 'sidebarView.ts'), 'utf8');
@@ -1264,4 +1345,234 @@ test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', 
 
   // 打开侧栏视图时激活扩展
   assert.ok(pkg.activationEvents.includes('onView:structeditFiles'), '应有 onView:structeditFiles 激活事件');
+});
+
+/* ── 0.2.13 侧栏根目录下拉：最近使用 / 设为根目录 / 新建文件夹 ── */
+test('0.2.13 侧栏根目录下拉：最近使用、设为根目录、新建文件夹', async () => {
+  const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'controllers', 'sidebarView.ts'), 'utf8');
+  for (const marker of [
+    'id="root-dd"', 'id="root-q"', 'id="root-list"',
+    '最近使用', '选择其他文件夹…', '新建文件夹…', '设为根目录',
+    "post('setRoot'", "post('newFolder')", "post('chooseRoot')",
+  ]) {
+    assert.ok(sidebarSrc.includes(marker), '侧栏下拉缺少原型结构：' + marker);
+  }
+
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const store = new Map<string, unknown>();
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot),
+    extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: {
+      get: (k: string) => store.get(k),
+      update: async (k: string, v: unknown) => { store.set(k, v); },
+    },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'),
+    globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'),
+    extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+
+  // 默认：当前根 = 工作区根，没有最近目录
+  let roots = controller.getSidebarRoots();
+  assert.equal(roots.current?.path, wsRoot, '默认应以工作区根目录为当前根');
+  assert.equal(roots.workspace, null, '当前根即工作区根时不重复列出');
+  assert.equal(roots.recents.length, 0, '初始无最近目录');
+
+  // 切到工作区外目录 → 当前根更新，工作区根成为候选
+  await controller.sidebarSetRoot(extRoot);
+  assert.equal(controller.getScopeRoot(), extRoot, '应切换扫描根');
+  roots = controller.getSidebarRoots();
+  assert.equal(roots.current?.path, extRoot);
+  assert.equal(roots.workspace?.path, wsRoot, '工作区根目录应作为候选');
+  assert.equal(roots.recents.length, 0, '当前根不重复出现在最近使用');
+
+  // 切回工作区根 → extRoot 进入最近使用，且恢复默认 scopeRoot
+  await controller.sidebarSetRoot(wsRoot);
+  assert.equal(controller.getScopeRoot(), null, '回到工作区根应恢复默认（scopeRoot=null）');
+  roots = controller.getSidebarRoots();
+  assert.equal(roots.recents.length, 1, '应记录 1 个最近目录');
+  assert.equal(roots.recents[0]?.path, extRoot, '上次用过的目录应进入最近使用');
+  assert.ok(
+    roots.recents[0]?.label.endsWith(path.basename(extRoot)),
+    `最近目录标签应含目录名，实际「${roots.recents[0]?.label}」`,
+  );
+
+  // 新建文件夹：在当前根目录下创建
+  stub.stubState.inputBoxResult = 'newdir';
+  await controller.sidebarNewFolder();
+  assert.deepEqual(stub.stubState.createdDirs, [path.join(wsRoot, 'newdir')], '应在根目录下新建文件夹');
+  assert.ok(fs.existsSync(path.join(wsRoot, 'newdir')), '新目录应真实存在');
+
+  // 取消输入 → 不创建
+  stub.stubState.inputBoxResult = undefined;
+  await controller.sidebarNewFolder();
+  assert.equal(stub.stubState.createdDirs.length, 1, '取消输入不应创建目录');
+});
+
+/* ── 0.2.13 侧栏下拉交互冒烟：真实侧栏 HTML 跑在 jsdom 里 ── */
+test('0.2.13 侧栏根目录下拉：搜索 / 键盘 / 选中 / 取消（jsdom 冒烟）', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot),
+    extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'),
+    globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'),
+    extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  const { SidebarViewProvider } = await import('../../src/controllers/sidebarView.ts');
+  const provider = new SidebarViewProvider(controller as never);
+  const html = (provider as unknown as { buildHtml(): string }).buildHtml();
+
+  const posted: AnyMsg[] = [];
+  const dom = new JSDOM(html, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+        postMessage: (m: AnyMsg) => { posted.push(m); },
+      });
+    },
+  });
+  const w = dom.window as unknown as JSDOM['window'] & {
+    MessageEvent: typeof MessageEvent;
+    KeyboardEvent: typeof KeyboardEvent;
+    Event: typeof Event;
+  };
+  const doc = w.document;
+  const q = (sel: string) => doc.querySelector(sel);
+  const items = () => [...doc.querySelectorAll('#root-list .q-item')] as HTMLElement[];
+  const lastMsg = () => {
+    const m = (posted.at(-1) ?? {}) as { type?: string; path?: string };
+    return { type: m.type, path: m.path };
+  };
+  const itemTexts = () => items().map((n) => n.textContent ?? '');
+  const fire = (el: Element, type: string, init?: Record<string, unknown>) =>
+    el.dispatchEvent(new (type === 'keydown' ? w.KeyboardEvent : w.Event)(type, { bubbles: true, ...init }));
+
+  // 宿主下发渲染数据
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render',
+      nodes: [
+        {
+          path: 'config', name: 'config', kind: 'dir', checked: 'mixed', applicable: true, changeCount: 0, ext: '',
+          children: [
+            { path: 'config/app.yml', name: 'app.yml', kind: 'file', checked: true, applicable: true, changeCount: 4, ext: 'yml' },
+            { path: 'config/legacy.yml', name: 'legacy.yml', kind: 'file', checked: false, applicable: true, changeCount: 0, ext: 'yml', reason: '解析失败' },
+          ],
+        },
+      ],
+      scopeText: '根目录 config · 已选 1/2 个文件',
+      filterText: '',
+      rootName: 'config',
+      roots: {
+        current: { path: '/w/config', label: 'config', desc: '当前根目录 · 2 个文件' },
+        workspace: { path: '/w', label: '/w', desc: '工作区根目录' },
+        recents: [{ path: '/x/platform/config', label: 'platform/config', ts: Date.now() - 3 * 60_000 }],
+      },
+    },
+  }));
+
+  assert.equal(q('#root-name')?.textContent, 'config', '根目录名应回显');
+  assert.match(q('#side-scope')?.textContent ?? '', /已选\s*1\s*\/\s*2/, '范围摘要应渲染');
+  assert.equal(doc.querySelectorAll('#side-tree .tree-row').length, 3, '应渲染目录 + 2 个文件行');
+  assert.match(q('#side-tree')?.textContent ?? '', /4 处/, '行尾应显示命中数');
+  assert.match(q('#side-tree')?.textContent ?? '', /失败/, '解析失败应标红');
+
+  // 打开下拉：当前根 / 工作区根 / 最近使用 / 操作
+  (q('#btn-root') as HTMLElement).click();
+  assert.ok(q('#root-dd')?.classList.contains('on'), '点击根目录条应展开下拉');
+  const texts = itemTexts();
+  assert.ok(texts.some((t) => t.includes('当前根目录')), '应有当前根目录项');
+  assert.ok(texts.some((t) => t.includes('工作区根目录')), '应有工作区根目录项');
+  assert.ok(texts.some((t) => t.includes('platform/config') && t.includes('分钟前')), '最近使用应带相对时间');
+  assert.ok(texts.some((t) => t.includes('选择其他文件夹')), '应有「选择其他文件夹…」');
+  assert.ok(texts.some((t) => t.includes('新建文件夹')), '应有「新建文件夹…」');
+  assert.deepEqual(
+    [...doc.querySelectorAll('#root-list .q-group')].map((n) => n.textContent),
+    ['工作区', '最近使用', '操作'],
+    '分组顺序应为 工作区 / 最近使用 / 操作',
+  );
+
+  // 搜索：只留匹配的最近目录
+  const input = q('#root-q') as HTMLInputElement;
+  input.value = 'plat';
+  fire(input, 'input');
+  assert.equal(items().length, 1, '搜索应过滤到 1 项');
+  assert.match(items()[0].textContent ?? '', /platform\/config/);
+
+  // 输入未匹配的路径 → 提供「按输入的路径扫描」
+  input.value = '/tmp/other-root';
+  fire(input, 'input');
+  assert.equal(items().length, 1, '无匹配时应给出按路径扫描项');
+  assert.match(items()[0].textContent ?? '', /按输入的路径扫描/);
+  (items()[0] as HTMLElement).click();
+  assert.deepEqual(lastMsg(), { type: 'setRoot', path: '/tmp/other-root' }, '回车/点击应发 setRoot');
+  assert.ok(!q('#root-dd')?.classList.contains('on'), '选中后下拉应关闭');
+
+  // 键盘：↑↓ 移动 + ↵ 确认 + esc 取消
+  (q('#btn-root-alt') as HTMLElement).click();
+  assert.ok(q('#root-dd')?.classList.contains('on'), '更换按钮也应展开下拉');
+  input.value = '';
+  fire(input, 'input');
+  assert.ok(items()[0].classList.contains('on'), '初始高亮在首项');
+  fire(input, 'keydown', { key: 'ArrowDown' });
+  assert.ok(items()[1].classList.contains('on'), '↓ 后高亮应落在第 2 项');
+  assert.ok(!items()[0].classList.contains('on'), '首项应取消高亮');
+  fire(input, 'keydown', { key: 'ArrowUp' });
+  assert.ok(items()[0].classList.contains('on'), '↑ 应移回首项');
+  fire(input, 'keydown', { key: 'Escape' });
+  assert.ok(!q('#root-dd')?.classList.contains('on'), 'esc 应关闭下拉');
+  assert.equal(posted.filter((m) => m.type === 'setRoot').length, 1, 'esc 不应触发切换');
+
+  // 再次打开 → 点「选择其他文件夹…」「新建文件夹…」
+  (q('#btn-root') as HTMLElement).click();
+  input.value = '选择其他';
+  fire(input, 'input');
+  (items()[0] as HTMLElement).click();
+  assert.deepEqual(lastMsg(), { type: 'chooseRoot', path: undefined }, '应发 chooseRoot（系统文件夹选择器）');
+
+  (q('#btn-root') as HTMLElement).click();
+  input.value = '新建';
+  fire(input, 'input');
+  (items()[0] as HTMLElement).click();
+  assert.deepEqual(lastMsg(), { type: 'newFolder', path: undefined }, '应发 newFolder');
+
+  // 点外部关闭
+  (q('#btn-root') as HTMLElement).click();
+  assert.ok(q('#root-dd')?.classList.contains('on'));
+  (q('#side-tree') as HTMLElement).click();
+  assert.ok(!q('#root-dd')?.classList.contains('on'), '点下拉外部应关闭');
+
+  // 勾选 / 过滤：侧栏脚本恢复执行后应真正向宿主发消息
+  const fileCb = doc.querySelector('#side-tree .tree-row[data-kind="file"] .cb') as HTMLElement;
+  fileCb.click();
+  assert.deepEqual(lastMsg(), { type: 'select', path: 'config/app.yml' }, '点复选框应发 select');
+  const filterInput = q('#filter-input') as HTMLInputElement;
+  filterInput.value = 'app.yml';
+  fire(filterInput, 'input');
+  await wait(260);
+  assert.deepEqual(lastMsg(), { type: 'filter', path: undefined }, '过滤框应防抖后发 filter');
+  assert.equal((posted.at(-1) as { raw?: string }).raw, 'app.yml', '过滤串应原样上送');
+
+  // 文件夹菜单「设为根目录」→ setRoot（相对路径由宿主按当前根解析）
+  const dirRow = doc.querySelector('#side-tree .tree-row[data-kind="dir"]') as HTMLElement;
+  (dirRow.querySelector('.row-menu') as HTMLElement).click();
+  const setRootItem = doc.querySelector('#ctx .mi[data-act="setroot"]') as HTMLElement;
+  setRootItem.click();
+  assert.deepEqual(lastMsg(), { type: 'setRoot', path: 'config' }, '文件夹菜单应发 setRoot');
 });

@@ -69,6 +69,8 @@ export function planText(
 
   for (const ins of instructions) {
     if (ins.engine !== 'text') continue;
+    // 空表达式 = 尚未输入（replace 的零宽全量命中 / deleteLine 的整文件删除都无意义），跳过
+    if (!(ins.pattern ?? '').length) continue;
     const risky = isCatastrophic(ins.pattern);
 
     if (ins.textOp === 'replace') {

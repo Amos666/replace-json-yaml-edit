@@ -11,7 +11,26 @@ import { PanelController } from './controllers/controller.ts';
 import { SidebarViewProvider } from './controllers/sidebarView.ts';
 
 export function activate(context: vscode.ExtensionContext): void {
+  console.error('[Batch Replace] activate() v'
+    + (context.extension?.packageJSON as { version?: string } | undefined)?.version
+    + ' → register sidebar provider first');
   const controller = new PanelController(context);
+
+  /* ── 0.2.14：侧栏 WebviewView 必须最先注册 ──
+   * 之前放在命令注册之后：任何一步抛错都会让 provider 缺席，
+   * 视图区就只剩「There is no data provider registered that can provide view data.」，
+   * 且活动栏图标点了也没反应（面板靠侧栏可见性联动打开）。
+   */
+  const sidebar = new SidebarViewProvider(
+    controller,
+    (context.extension?.packageJSON as { version?: string } | undefined)?.version,
+  );
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('structeditFiles', sidebar, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+  );
+  controller.setTreeRefresh(() => sidebar.refresh());
 
   // 所有命令统一 try/catch：错误以 {type:'error'} 回发 Webview，不静默吞掉（§9）。
   const safe = (fn: () => void | Promise<void>): (() => Promise<void>) => async () => {
@@ -23,7 +42,8 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const commands: Array<[string, () => void | Promise<void>]> = [
-    ['structedit.openPanel', () => controller.commandOpenPanelAndTree()],
+    // 0.2.12：openPanel = 双视图总开关（图标点击 / Ctrl+Alt+B 同语义）：已全开 → 一起关；否则一起开。
+    ['structedit.openPanel', () => controller.commandTogglePanelAndTree()],
     ['structedit.useCursorPath', () => controller.commandUseCursorPath()],
     ['structedit.useSelectionAsPattern', () => controller.commandUseSelectionAsPattern()],
     ['structedit.applyFile', () => controller.commandApplyFile()],
@@ -39,7 +59,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // 0.2.10：TreeView 过滤条件框（原型侧栏过滤入口）
     ['structedit.filterFiles', () => {
       // 打开过滤框时，保证 edit 区 webview 也一并打开
-      void vscode.commands.executeCommand('structedit.openPanel');
+      void controller.commandOpenPanel();
       const cur = controller.getSidebarFilterText();
       return vscode.window.showInputBox({
         title: '批量修改 · 文件过滤条件',
@@ -63,25 +83,13 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.commands.registerCommand(id, safe(handler)));
   }
 
-  /* ── 0.2.11：原型侧栏 WebviewView（直接按 prototype/sidebar 的 HTML/CSS 渲染） ──
-   * 原生 TreeView 承载不了原型里的根目录下拉条 / 行内过滤框 / 自定义复选框 / 注脚，
-   * 旧版只改了 description / message（视觉上等于没改）。改为 WebviewView 后侧栏即原型 HTML。
-   */
-  const sidebar = new SidebarViewProvider(controller);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('structeditFiles', sidebar, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
-  );
-  controller.setTreeRefresh(() => sidebar.refresh());
-
   // 侧栏命令（菜单由 WebviewView 内部的 HTML 实现，这些命令仍兼容旧调用入口）
   context.subscriptions.push(vscode.commands.registerCommand('structedit.folderSelect',
     safe(() => { /* 由侧栏 HTML 内部处理 */ })));
   context.subscriptions.push(vscode.commands.registerCommand('structedit.folderDeselect',
     safe(() => { /* 由侧栏 HTML 内部处理 */ })));
   context.subscriptions.push(vscode.commands.registerCommand('structedit.treeOpenFile',
-    safe(() => { void vscode.commands.executeCommand('structedit.openPanel'); })));
+    safe(() => { void controller.commandOpenPanel(); })));
   context.subscriptions.push(vscode.commands.registerCommand('structedit.treeCopyPath',
     safe(() => { /* 由侧栏 HTML 内部处理 */ })));
 }

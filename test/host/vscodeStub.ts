@@ -34,6 +34,11 @@ export interface StubState {
   /** showOpenDialog 返回值（路径字符串或 Uri，均接受）。 */
   openDialogResult: Array<string | { fsPath: string }> | undefined;
   openDialogCalls: Array<Record<string, unknown>>;
+  /** showInputBox 返回值（undefined = 用户取消）。 */
+  inputBoxResult: string | undefined;
+  inputBoxCalls: Array<Record<string, unknown>>;
+  /** workspace.fs.createDirectory 调用记录。 */
+  createdDirs: string[];
   findFilesCalls: FindFilesCall[];
   infoMessages: string[];
   errorMessages: string[];
@@ -60,6 +65,9 @@ export const stubState: StubState = {
   roots: [],
   openDialogResult: undefined,
   openDialogCalls: [],
+  inputBoxResult: undefined,
+  inputBoxCalls: [],
+  createdDirs: [],
   findFilesCalls: [],
   infoMessages: [],
   errorMessages: [],
@@ -80,6 +88,9 @@ export function resetStub(opts: { roots: string[] }): void {
   stubState.roots = opts.roots.map((r) => path.resolve(r));
   stubState.openDialogResult = undefined;
   stubState.openDialogCalls = [];
+  stubState.inputBoxResult = undefined;
+  stubState.inputBoxCalls = [];
+  stubState.createdDirs = [];
   stubState.findFilesCalls = [];
   stubState.infoMessages = [];
   stubState.errorMessages = [];
@@ -446,6 +457,10 @@ export const workspace = {
     async delete(uri: UriImpl): Promise<void> {
       fs.rmSync(uri.fsPath, { recursive: true, force: true });
     },
+    async createDirectory(uri: UriImpl): Promise<void> {
+      stubState.createdDirs.push(uri.fsPath);
+      fs.mkdirSync(uri.fsPath, { recursive: true });
+    },
   },
 };
 
@@ -489,6 +504,10 @@ export const window = {
     );
   },
   async showSaveDialog(): Promise<UriImpl | undefined> { return undefined; },
+  async showInputBox(options: Record<string, unknown>): Promise<string | undefined> {
+    stubState.inputBoxCalls.push(options);
+    return stubState.inputBoxResult;
+  },
   async showInformationMessage(msg: string): Promise<string | undefined> {
     stubState.infoMessages.push(msg);
     return undefined;

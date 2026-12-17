@@ -2,9 +2,10 @@
   "name": "replace-json-yaml-edit",
   "displayName": "Batch Replace for JSON & YAML",
   "description": "Batch replace values across JSON, YAML and any text files by path or regex - preview every diff in a visual panel, apply to hundreds of files with one undo.",
-  "version": "0.2.11",
+  "version": "0.2.15",
   "publisher": "ghemail",
   "license": "MIT",
+  "icon": "resources/market-icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/Amos666/replace-json-yaml-edit.git"
@@ -69,7 +70,7 @@
     "commands": [
       {
         "command": "structedit.openPanel",
-        "title": "Batch Replace for JSON & YAML: Open Batch Edit Panel"
+        "title": "Batch Replace: 打开/关闭批量修改面板"
       },
       {
         "command": "structedit.useCursorPath",
@@ -161,38 +162,6 @@
         {
           "command": "structedit.useSelectionAsPattern",
           "group": "batchReplace@3"
-        }
-      ],
-      "view/title": [
-        {
-          "command": "structedit.setRoot",
-          "when": "view == structeditFiles",
-          "group": "navigation@1"
-        },
-        {
-          "command": "structedit.resetRoot",
-          "when": "view == structeditFiles",
-          "group": "navigation@2"
-        },
-        {
-          "command": "structedit.refreshTree",
-          "when": "view == structeditFiles",
-          "group": "navigation@3"
-        },
-        {
-          "command": "structedit.clearAll",
-          "when": "view == structeditFiles",
-          "group": "navigation@4"
-        },
-        {
-          "command": "structedit.filterFiles",
-          "when": "view == structeditFiles",
-          "group": "navigation@0"
-        },
-        {
-          "command": "structedit.clearFilter",
-          "when": "view == structeditFiles && structedit.hasFilter",
-          "group": "navigation@00"
         }
       ],
       "view/item/context": [
@@ -287,6 +256,7 @@
       "structedit": [
         {
           "id": "structeditFiles",
+          "type": "webview",
           "name": "批量修改",
           "contextualTitle": "Batch Replace"
         }

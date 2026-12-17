@@ -163,6 +163,20 @@ test('§10.3 二进制 / 巨型文件跳过', () => {
   );
 });
 
+test('0.2.14 空 pattern 指令不参与规划（避免零宽全量命中/冲突标红）', () => {
+  // 字面量面板尚未输入（pattern='' flags='g'）时，不得把整文件标成冲突
+  const before = 'image: old:v1\nenv: dev\n';
+  const r = planText(before, [
+    text('empty', 'replace', '', 'new'),
+    text('real', 'replace', 'old:v1', 'new:v2'),
+  ]);
+  assert.equal(r.patches.length, 1, '空 pattern 应被跳过，仅真实表达式产出补丁');
+  assert.equal(r.patches[0].match.instructionId, 'real');
+  assert.equal(applyPatches(before, r.patches), 'image: new:v2\nenv: dev\n');
+  const dl = planText(before, [text('empty', 'deleteLine', '')]);
+  assert.equal(dl.patches.length, 0, '空 pattern 的 deleteLine 不得删除整文件');
+});
+
 test('§10.1 补丁求逆逐字节还原', () => {
   const before = 'x = foo\nfoo = bar\n';
   const r = planText(before, [text('t', 'replace', 'foo', 'baz')]);

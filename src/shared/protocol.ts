@@ -99,6 +99,8 @@ export interface FileContentPayload {
   /** 0.2.6 需求1：结构化文件的节点路径清单，供复制 $.a.b。文本/sed 文件为空。 */
   nodes?: PreviewNode[];
   error?: string;
+  /** 0.2.14：'results' = 渲染进结果预览区（无改动文件的原始内容），缺省打开预览弹框 */
+  into?: 'results';
 }
 
 export interface ReviewItem {
@@ -208,7 +210,7 @@ export type WebviewToHost =
   /** 一键回退：把上次应用过的文件整体还原为应用前原文并立即保存。 */
   | { type: 'undoLast' }
   | { type: 'openFile'; uri: string; line?: number }
-  | { type: 'previewFile'; uri: string; path: string }
+  | { type: 'previewFile'; uri: string; path: string; into?: 'results' }
   /** 0.2.6：复制文本到系统剪贴板（webview 无权限时的降级通道）。 */
   | { type: 'copyToClipboard'; text: string }
   | { type: 'importExpressionSet' }

@@ -213,20 +213,39 @@ function applyStep() {
 }
 
 /* ── 0.1.2 双击文件预览 ─────────────────────────────────── */
-/** 0.2.7 P3 F16：设置浮层（只读，展示宿主配置项与修改位置）。 */
+/** 0.2.7 P3 F16：设置浮层（只读，展示宿主配置项与修改位置）。
+ * 0.2.12 对齐原型设置页 §5：按「写入与安全 / 预览 / 表达式 / 历史与回退」分组展示。 */
 
 export function showSettings() {
   const body = el('settings-body');
   if (body) {
-    body.innerHTML = '<div class="settings-note">以下配置在 VS Code 的 <code>settings.json</code> 中修改（搜索 <code>batchReplace.</code>）：</div>' +
-      '<ul class="settings-list">' +
-      '<li><b>batchReplace.maxFiles</b> — 文件树最多拉取多少个文件（默认 5000）</li>' +
-      '<li><b>batchReplace.maxFileSizeMB</b> — 单文件大小上限（默认 5 MB）</li>' +
-      '<li><b>batchReplace.maxMatchesPerFile</b> — 单文件每指令最多命中数（默认 2000）</li>' +
-      '<li><b>batchReplace.defaultExclude</b> — 默认排除的 glob</li>' +
-      '<li><b>batchReplace.enableAltShortcut</b> — 启用备用快捷键 Ctrl+Alt+Shift+B</li>' +
-      '</ul>' +
-      '<div class="settings-note">表达式集默认导出到工作区的 <code>.batchedit/</code> 目录；写入前会校验文件哈希，误改可用「一键回退」整体还原。</div>';
+    const cfg = 'batchReplace.';
+    const row = function (t, d, key) {
+      return '<div class="set-row"><div class="desc"><div class="t">' + esc(t) + '</div>' +
+        '<div class="d">' + d + '</div></div>' +
+        '<div class="ctl"><code class="set-key">' + esc(key) + '</code></div></div>';
+    };
+    body.innerHTML =
+      '<div class="settings-note">以下配置在 VS Code 的 <code>settings.json</code> 中修改（搜索 <code>' + esc(cfg) + '</code>）。写入前会校验文件哈希并备份到 <code>.batchedit/backups/</code>，误改可一键回退。</div>' +
+      '<div class="set-group"><h3>' + ic('save') + '写入与安全</h3>' +
+      row('应用前自动备份', '写入前把原文件复制到 <code>.batchedit/backups/</code>，支持一键整体回退（内置行为）。', '（内置）') +
+      row('写入前校验文件哈希', '预览生成后若文件被外部修改，跳过写入并在报告中说明。', '（内置）') +
+      row('最大同时处理文件数', '文件树最多拉取多少个文件；超大工作区建议调低后用筛选收敛范围。', cfg + 'maxFiles') +
+      row('单文件大小上限', '超过该大小的文件由文本引擎跳过。', cfg + 'maxFileSizeMB') +
+      row('单文件命中上限', '单条指令在一个文件内最多产生的匹配数，超出截断并警示。', cfg + 'maxMatchesPerFile') +
+      '</div>' +
+      '<div class="set-group"><h3>' + ic('target') + '预览</h3>' +
+      row('默认排除目录', '扫描文件树时排除的 glob（node_modules / .git / dist 等）。', cfg + 'defaultExclude') +
+      row('实时计算命中', '指令或勾选变化后自动轻量重算并刷新 diff 与行尾徽标。', '（内置）') +
+      '</div>' +
+      '<div class="set-group"><h3>' + ic('symbol-function') + '表达式</h3>' +
+      row('结构化语法', '路径 <code>$.a.b[0].c</code> / JS 正则文本引擎；yq 脚本为 yq v4 子集（实验性）。', '（内置）') +
+      row('表达式集目录', '导入/导出的表达式集默认存放在工作区 <code>.batchedit/</code>。', '（内置）') +
+      '</div>' +
+      '<div class="set-group"><h3>' + ic('history') + '历史与回退</h3>' +
+      row('一键回退', '每次应用保存原文快照；「一键回退」把上次应用的全部文件整体还原（Ctrl+Alt+Z）。', '（内置）') +
+      row('备用快捷键', '启用 <code>Ctrl+Alt+Shift+B</code> 作为打开面板的备用快捷键。', cfg + 'enableAltShortcut') +
+      '</div>';
   }
   const m = el('settings-modal'); if (m) m.hidden = false;
 }
@@ -268,6 +287,19 @@ export function renderPreviewBody(p) {
 }
 
 export function onFileContent(p) {
+  // 0.2.14：结果预览区的原始文件内容（双击无改动文件）→ 渲染进结果区，不开弹框
+  if (p && p.into === 'results') {
+    S.plainPreview = {
+      uri: p.uri || '',
+      path: p.path || p.uri || '',
+      text: String(p.text || ''),
+      truncated: !!p.truncated,
+      error: p.error || '',
+      loading: false,
+    };
+    renderResults();
+    return;
+  }
   S.previewUri = p.uri || '';
   const title = el('preview-title');
   if (title) {

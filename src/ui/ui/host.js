@@ -1,6 +1,10 @@
 /* ui/host.js —— 宿主消息处理。
  * 唯一的「宿主数据 → 前端状态」入口；收到后只更新状态并触发视图刷新。 */
 import {
+  post,
+} from '../core/api';
+
+import {
   sendFilter,
 } from '../core/protocol';
 
@@ -89,6 +93,11 @@ export function onTree(p) {
   if (Array.isArray(p.tree)) S.tree = p.tree;
   if (Array.isArray(p.flat)) S.flat = p.flat;
   bumpFlatVersion();
+  // 0.2.14：正在查看的原始内容文件已不在扫描范围内 → 丢弃，回退到常规 diff 视图
+  if (S.plainPreview && !S.flat.some(function (x) { return x.uri === S.plainPreview.uri; })) {
+    S.plainPreview = null;
+    if (!S.diffs.some(function (d) { return d.uri === S.activeDiff; })) S.activeDiff = null;
+  }
   if (p.counts) S.counts = p.counts;
   if (p.candidateExtensions) S.candidateExtensions = p.candidateExtensions;
   if (Array.isArray(p.equivalentGlob)) S.equivalentGlob = p.equivalentGlob;
@@ -109,6 +118,17 @@ export function onState(p) {
 
 export function onPreview(p) {
   S.diffs = Array.isArray(p.diffs) ? p.diffs : [];
+  // 0.2.14：用户正双击查看的无改动文件（plainPreview）→ 保持显示其原始内容，
+  // 指令命中它后自动切到 diff 对比；未点选任何文件时才回退到第一个 diff。
+  const pf = S.plainPreview;
+  if (pf && pf.uri === S.activeDiff && !S.diffs.some(function (d) { return d.uri === pf.uri; })) {
+    S.activeDiff = pf.uri;
+    renderInsStats();
+    // 重新拉取（文件可能已落盘变化）；旧文本保留显示，避免闪烁
+    post({ type: 'previewFile', uri: pf.uri, path: pf.path, into: 'results' });
+    return;
+  }
+  S.plainPreview = null;
   if (!S.diffTextMode && (!S.activeDiff || !S.diffs.some(function (d) { return d.uri === S.activeDiff; }))) {
     S.activeDiff = S.diffs.length ? S.diffs[0].uri : null;
     persist();
@@ -141,5 +161,15 @@ export function onFocusDiff(p) {
   if (!uri) return;
   S.activeDiff = uri;
   persist();
+  // 0.2.14：双击的文件没有表达式修改 → 结果预览区显示原始文件内容；
+  // 命中了修改指令 → 显示修改前后对比（走既有 diff 渲染）。
+  if (S.diffs.some(function (d) { return d.uri === uri; })) {
+    S.plainPreview = null;
+    renderResults();
+    return;
+  }
+  const f = (S.flat || []).find(function (x) { return x.uri === uri; });
+  S.plainPreview = { uri: uri, path: (f && f.path) || uri, text: '', truncated: false, error: '', loading: true };
   renderResults();
+  post({ type: 'previewFile', uri: uri, path: S.plainPreview.path, into: 'results' });
 }

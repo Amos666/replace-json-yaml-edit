@@ -67,7 +67,6 @@ export const S = {
   tree: [],
   flat: [],
   expanded: {},
-  resultExpanded: {},             // 第③步只读结果树的目录展开态（默认全展开）
   diffs: [],
   activeDiff: null,
   report: null,
@@ -91,6 +90,7 @@ export const S = {
   exprEditId: '',                   // 0.2.6 当前展开「表达式/条件」高级区的指令 id
   pvView: 'text',                    // 0.2.6 预览弹框视图：text=源码 / structure=节点路径树
   pvNodes: [],                      // 0.2.6 预览弹框的节点路径清单
+  plainPreview: null,               // 0.2.14 双击无改动文件：结果预览区显示的原始内容 {uri,path,text,truncated,error}
   scopeRoot: null,                  // 扫描根目录（null = VS Code 打开的工作区；由宿主 init/state 下发）
   canUndo: false,                     // 是否存在可回退的上次应用快照
   undoFiles: 0,                       // 可回退的文件数

@@ -99,7 +99,15 @@ let lastTriPath = null;
  * 翻译后仍是普通 text 指令，宿主与 core 完全不感知「字面量」这一层。
  */
 function findLiteralIns() {
-  return S.instructions.find(function (i) { return i.engine === 'text' && i.literal; });
+  const lit = S.instructions.find(function (i) { return i.engine === 'text' && i.literal; });
+  if (lit) return lit;
+  // 「添加指令」在字面量子模式下创建的空指令未带 literal 标记 → 首次输入时收编它，
+  // 否则会残留一条空 pattern 指令（空表达式曾导致全量零宽命中/冲突标红）。
+  const empty = S.instructions.find(function (i) {
+    return i.engine === 'text' && !(i.pattern || '') && !(i.replacement || '') && !i.lineRange;
+  });
+  if (empty) empty.literal = true;
+  return empty;
 }
 function escapeLiteral(s) {
   return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -123,15 +131,8 @@ export function onClick(e) {
     const prow = previewTargetFrom(e);
     if (prow) {
       e.preventDefault();
-      if (switchDiffFromResultTree(prow)) return;
       openPreviewFor(prow); return;
     }
-  }
-  // 0.2.2：结果树行「单击」也立即切换右侧 Diff（远程桌面常不派发 dblclick，单击兜底更可靠）。
-  const srow = e.target.closest ? e.target.closest('.result-tree .tree-row.is-file.is-readonly') : null;
-  if (srow && !(e.target.closest('[data-action]'))) {
-    switchDiffFromResultTree(srow);
-    return;
   }
   const t = e.target.closest ? e.target.closest('[data-action]') : null;
   if (!t) { closeDirMenu(); return; }
@@ -457,11 +458,6 @@ export function onClick(e) {
       S.customSelection = true; S.globMode = 'summary'; persist();
       break;
     }
-    case 'result-toggle-dir': {
-      const rp = t.getAttribute('data-rpath');
-      S.resultExpanded[rp] = t.getAttribute('aria-expanded') !== 'true';
-      renderResults(); break;
-    }
     case 'toggle-dir': {
       const path = t.getAttribute('data-path');
       S.expanded[path] = t.getAttribute('aria-expanded') !== 'true';
@@ -766,24 +762,9 @@ function previewTargetFrom(e) {
   return e.target.closest('.tree-row.is-file');
 }
 
-/** 0.2.2：第③步结果树行双击 → 切换右侧 Diff 视图；返回 true 表示已处理。 */
-
-function switchDiffFromResultTree(row) {
-  if (!row || !row.classList.contains('is-readonly')) return false;
-  const uri = row.getAttribute('data-diff-uri');
-  if (!uri) return false;
-  if (S.activeDiff !== uri) {
-    S.activeDiff = uri;
-    persist();
-    renderResults();
-  }
-  return true;
-}
-
 export function onDblClick(e) {
   const row = previewTargetFrom(e);
   if (!row) return;
   e.preventDefault();
-  if (switchDiffFromResultTree(row)) return;
   openPreviewFor(row);
 }

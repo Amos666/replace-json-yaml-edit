@@ -1,8 +1,8 @@
-/* views/results.js —— 结果预览区（结果树 + 逐行 diff）渲染。纯视图。 */
+/* views/results.js —— 结果预览区（预览头 + 逐行 diff + 问题分组）渲染。纯视图。
+ * 0.2.12 对齐原型 §2.3：不再有左侧结果树 —— 变更文件清单合并到侧栏 TreeView 的
+ * 行尾徽标（N 处 / 失败），本面板只保留「结果预览 = 文件 diff」一件事。 */
 import {
   S,
-  rebuildMaps,
-  rt,
 } from '../core/state';
 
 import {
@@ -22,16 +22,6 @@ import {
 } from './widgets';
 
 /* ── 结果区渲染 ─────────────────────────────────────────── */
-
-function opBadges() {
-  const set = new Set();
-  S.instructions.filter(function (i) { return i.enabled; }).forEach(function (i) {
-    if (i.engine === 'structured') { if (i.kind) set.add(i.kind); } else set.add('sed');
-  });
-  const map = { set: 'op-set', delete: 'op-del', insert: 'op-ins', sed: 'op-sed' };
-  const lab = { set: 'set', delete: 'del', insert: 'ins', sed: 'sed' };
-  return Array.from(set).map(function (k) { return '<span class="badge badge-op ' + (map[k] || '') + '">' + (lab[k] || esc(k)) + '</span>'; }).join('');
-}
 
 function countGroup(id, label, n, ico, cls) {
   return '<div class="group" id="' + id + '"><summary class="' + (n > 0 ? cls : '') + '">' + ic(ico) + ' ' + label +
@@ -82,6 +72,30 @@ export function renderDiffLines(lines) {
       '<span class="sign" aria-hidden="true">' + sign + '</span>' +
       '<span class="text">' + textHtml + '</span></div>';
   }).join('');
+}
+
+/** 0.2.14：双击无改动文件 → 结果预览区直接显示原始文件内容（行号 + 只读文本）。
+ * 指令命中该文件后 plainPreview 被丢弃，自动切回修改前后对比（diffPaneHtml）。 */
+function plainPaneHtml() {
+  const pv = S.plainPreview;
+  if (!pv || pv.uri !== S.activeDiff) return '';
+  const head = '<div class="diff-head">' +
+    '<span class="diff-title">' + esc(pv.path) + '</span>' +
+    '<span class="pill">' + ic('file') + (pv.loading ? ' 正在读取原始文件…' : ' 原始文件 · 尚无修改') + '</span>' +
+    '<span class="small muted">输入修改指令并命中此文件后，此处显示修改前后对比</span>' +
+    '<span class="spacer"></span>' +
+    '<button type="button" class="icon-btn" data-action="open-file" data-uri="' + esc(pv.uri) + '" aria-label="在编辑器中查看 ' + esc(pv.path) + '" title="在编辑器中查看">' + ic('go-to-file') + '</button>' +
+    '</div>';
+  if (pv.error) {
+    return '<div class="diff-pane">' + head + '<div class="pv-error">' + ic('warning') + ' ' + esc(pv.error) + '</div></div>';
+  }
+  const lines = String(pv.text || '').split('\n').map(function (t, i) {
+    return { kind: 'ctx', text: t, oldNo: String(i + 1), newNo: '' };
+  });
+  const trunc = pv.truncated
+    ? '<div class="diff-warn">' + ic('warning') + ' 内容已截断（只预览前 128KB）</div>' : '';
+  return '<div class="diff-pane">' + head + trunc +
+    '<div class="diff-scroll" role="list" aria-label="' + esc(pv.path) + ' 的原始内容">' + renderDiffLines(lines) + '</div></div>';
 }
 
 function diffPaneHtml() {
@@ -147,92 +161,12 @@ function reportPanelHtml(r) {
     '</div></div>';
 }
 
-/** 0.2.1：第③步「命中树」改为只读树状目录 —— 不可选择，只可展开/折叠，视觉与第①步统一。 */
+/** 0.2.12：问题分组（警示 / 解析失败 / 冲突 / 跳过说明）—— diff 下方紧凑折叠条，
+ * 替代原「变更文件目录树」（变更文件已在侧栏行尾徽标与左侧树中可见）。 */
 
-function resultTreeHtml() {
-  rebuildMaps();
-  const changedAll = S.flat.filter(function (f) { return f.changeCount > 0; });
-  const changed = changedAll.slice(0, 500); // 分页保护；计数仍显示真实总数
-  if (!changed.length) return '';
-
-  // 由变更文件的相对路径构建目录树（仅包含有变更的分支，空目录天然不出现）
-  const root = { dirs: new Map(), files: [] };
-  changed.forEach(function (f) {
-    const parts = f.path.split('/');
-    let cur = root;
-    for (let i = 0; i < parts.length - 1; i += 1) {
-      const seg = parts[i];
-      let d = cur.dirs.get(seg);
-      if (!d) {
-        d = { dirs: new Map(), files: [], path: parts.slice(0, i + 1).join('/') };
-        cur.dirs.set(seg, d);
-      }
-      cur = d;
-    }
-    cur.files.push({ name: parts[parts.length - 1], f: f });
-  });
-
-  const ops = opBadges();
-  const MAX = 1500;
-  const rows = [];
-  function walk(node, level) {
-    if (rows.length >= MAX) return;
-    const pad = 6 + level * 14;
-    // 目录：按名称排序
-    const dirs = [...node.dirs.entries()].sort(function (a, b) { return a[0].localeCompare(b[0]); });
-    dirs.forEach(function (pair) {
-      if (rows.length >= MAX) return;
-      const name = pair[0], d = pair[1];
-      const isOpen = S.resultExpanded[d.path] !== false; // 默认展开
-      const cnt = countChangedUnder(changed, d.path);
-      rows.push('<div class="tree-row is-dir is-readonly" role="treeitem" aria-level="' + (level + 1) + '" ' +
-        'aria-expanded="' + isOpen + '" data-rpath="' + esc(d.path) + '" style="padding-left:' + pad + 'px">' +
-        '<button type="button" class="tree-chevron" data-action="result-toggle-dir" data-rpath="' + esc(d.path) + '" ' +
-        'aria-label="' + (isOpen ? '收起 ' : '展开 ') + esc(name) + '" aria-expanded="' + isOpen + '">' +
-        ic(isOpen ? 'chevron-down' : 'chevron-right') + '</button>' +
-        ic('folder', 'tree-icon') +
-        '<span class="tree-label">' + esc(name) + '</span>' +
-        '<span class="row-badge"><span class="badge badge-outline" aria-label="' + cnt + ' 个变更文件">' + cnt + ' 个文件</span></span>' +
-        '</div>');
-      if (isOpen) walk(d, level + 1);
-    });
-    // 文件：只读，无勾选框
-    node.files.sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (it) {
-      if (rows.length >= MAX) return;
-      const fUri = (rt.flatByPath[it.f.path] && rt.flatByPath[it.f.path].uri) || it.f.uri || '';
-      rows.push('<div class="tree-row is-file is-readonly" role="treeitem" aria-level="' + (level + 1) + '" ' +
-        'data-rpath="' + esc(it.f.path) + '" data-diff-uri="' + esc(fUri) + '" ' +
-        'title="双击查看该文件的变更 Diff" style="padding-left:' + (pad + 14) + 'px">' +
-        '<span class="tree-chevron" aria-hidden="true"></span>' + ic('file', 'tree-icon') +
-        '<span class="tree-label" title="' + esc(it.f.path) + '">' + esc(it.name) + '</span>' +
-        '<span class="row-badge"><span class="badge" aria-label="' + it.f.changeCount + ' 处变更">●' + it.f.changeCount + '</span></span>' +
-        ops +
-        '<span class="row-actions"><button type="button" class="icon-btn" data-action="open-file" data-path="' + esc(it.f.path) + '" ' +
-        'aria-label="在编辑器中查看 ' + esc(it.f.path) + '" title="在编辑器中查看">' + ic('go-to-file') + '</button></span>' +
-        '</div>');
-    });
-  }
-  walk(root, 0);
-  const truncated = changedAll.length > changed.length
-    ? '<div class="tree-truncated">' + ic('info') + ' 仅列出前 ' + changed.length + ' 个变更文件（共 ' + changedAll.length + ' 个）。</div>'
-    : '';
-  return '<div class="result-tree-wrap"><div class="tree result-tree" id="group-changes" role="tree" aria-label="变更文件树（只读）">' +
-    rows.join('') + truncated + '</div></div>';
-}
-
-function countChangedUnder(files, dir) {
-  return files.filter(function (f) { return f.path.indexOf(dir + '/') === 0; }).length;
-}
-
-function groupsHtml() {
-  rebuildMaps();
-  const changedAll = S.flat.filter(function (f) { return f.changeCount > 0; });
-  const ops = opBadges();
+function issuesHtml() {
   const reasons = S.tree.filter(function (n) { return n.reason; });
-  let html = '<div class="result-head"><span>' + ic('list-tree') + ' 变更文件 <span class="g-count">' + changedAll.length + '</span></span>' +
-    '<span class="sec-note">只读目录树 · 点击目录展开 / 收起</span></div>';
-  html += resultTreeHtml() || '<div class="issue-line">扫描后显示变更文件目录树</div>';
-  html += countGroup('group-warnings', '警示', S.counts.warnings, 'warning', 'is-warn');
+  let html = countGroup('group-warnings', '警示', S.counts.warnings, 'warning', 'is-warn');
   html += countGroup('group-parseErrors', '解析失败', S.counts.parseErrors, 'error', 'is-bad');
   html += countGroup('group-conflicts', '冲突', S.counts.conflicts, 'issues', 'is-bad');
   if (reasons.length) {
@@ -241,9 +175,6 @@ function groupsHtml() {
         return '<div class="group-item">' + ic(n.kind === 'dir' ? 'folder' : 'file') +
           '<span class="gi-path">' + esc(n.path) + '</span><span class="gi-reason" title="' + esc(n.reason) + '">' + esc(n.reason) + '</span></div>';
       }).join('') + '</div></div>';
-  }
-  if (!changedAll.length && !S.counts.warnings && !S.counts.parseErrors && !S.counts.conflicts && !S.report) {
-    html = emptyState('search', '尚无结果。配置指令与文件范围后执行扫描，再预览 Diff。', '立即扫描', 'scan');
   }
   return html;
 }
@@ -260,12 +191,16 @@ export function renderResults() {
     '<span class="pill ok">' + (S.counts.files || 0) + ' 个文件 / ' + (S.counts.changes || 0) + ' 处</span>' +
     (failedN ? '<span class="pill err">' + failedN + ' 个失败</span>' : '') +
     '<span class="spacer"></span>' +
-    '<span class="small muted preview-hint">在左侧树中点选文件查看差异</span>' +
+    '<span class="small muted preview-hint">双击左侧文件：无修改看原文，有修改看对比</span>' +
     '<button type="button" class="icon-btn" data-action="diff-toggle-failed" aria-pressed="' + S.diffOnlyFailed + '" title="仅看失败">' + ic('filter') + '</button>' +
     '</div>';
+  // 0.2.12 对齐原型 §2.3：预览区只有文件对比，占满整行；问题分组折叠在 diff 下方。
+  const issues = issuesHtml();
+  const emptyResults = !S.diffs.length && !S.counts.warnings && !S.counts.parseErrors &&
+    !S.counts.conflicts && !S.report;
+  const pane = plainPaneHtml() || diffPaneHtml();
   body.innerHTML = errHtml + reportHtml + pvHead +
-    '<div class="results-grid"><div class="results-left">' +
-    '<div class="results-tabs"><span class="field-label">变更文件目录树（只读）</span></div>' + groupsHtml() +
-    '</div><div class="results-right">' + diffPaneHtml() + '</div></div>';
+    '<div class="preview-block">' + pane + '</div>' +
+    (emptyResults ? '' : issues);
   applyDisabled();
 }

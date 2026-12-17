@@ -9,6 +9,7 @@
  */
 
 import * as vscode from 'vscode';
+import * as path from 'node:path';
 import {
   applyBatch, clearOverrides, extOf, matchTreeFilter, parseTreeFilter, pathToString,
   resetToGlob, reviewQueue, reviewStep, setSelected,
@@ -38,6 +39,21 @@ function genInsId(): string {
   insSeq += 1;
   return `cmd${Date.now().toString(36)}${insSeq.toString(36)}`;
 }
+
+/** 0.2.13：侧栏根目录下拉的候选清单（当前根 / 工作区根 / 最近使用）。 */
+export interface SidebarRootEntry {
+  path: string;
+  label: string;
+  desc: string;
+}
+export interface SidebarRoots {
+  current: SidebarRootEntry | null;
+  workspace: SidebarRootEntry | null;
+  recents: Array<{ path: string; label: string; ts: number }>;
+}
+
+const RECENT_ROOTS_KEY = 'structedit.recentRoots';
+const RECENT_ROOTS_MAX = 8;
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -75,6 +91,10 @@ export class PanelController {
   private autoScanTimer: ReturnType<typeof setTimeout> | undefined;
   /** 0.2.7 U0：侧栏 TreeView 的刷新回调（由扩展入口注入；薄壳，非后端能力）。 */
   private treeRefresh: (() => void) | undefined;
+  /** 0.2.12：侧栏 WebviewView 可见性查询（由 SidebarViewProvider 注入，用于双视图联动）。 */
+  private sidebarVisibleFn: (() => boolean) | undefined;
+  /** 0.2.12：由侧栏隐藏触发的面板关闭置位，避免 onDidDispose 再反向关侧栏造成循环。 */
+  private suppressSidebarClose = false;
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
@@ -165,8 +185,27 @@ export class PanelController {
   /** 由扩展入口注入侧栏刷新回调。 */
   setTreeRefresh(cb: () => void): void { this.treeRefresh = cb; }
 
-  /** 侧栏读取当前树节点（现成 state.tree，不再另建数据源）。 */
-  getSidebarNodes(): TreeNode[] { return this.state.tree; }
+  /** 0.2.12：注入侧栏可见性查询（SidebarViewProvider 持有 WebviewView 实例）。 */
+  setSidebarVisibilityQuery(fn: () => boolean): void { this.sidebarVisibleFn = fn; }
+
+  /** 侧栏读取当前树节点：按过滤框原文做「显示过滤」，只隐藏不匹配的行，不改勾选态。 */
+  getSidebarNodes(): TreeNode[] {
+    const f = this.state.filter;
+    if (!f.raw.trim()) return this.state.tree;
+    const walk = (nodes: TreeNode[]): TreeNode[] => {
+      const out: TreeNode[] = [];
+      for (const n of nodes) {
+        if (n.kind === 'dir') {
+          const children = walk(n.children ?? []);
+          if (children.length) out.push({ ...n, children });
+        } else if (matchTreeFilter(n.path, f)) {
+          out.push(n);
+        }
+      }
+      return out;
+    };
+    return walk(this.state.tree);
+  }
   getSidebarFlat(): FlatItem[] { return this.state.flat; }
   getScopeRoot(): string | null { return this.state.scopeRoot; }
 
@@ -187,6 +226,82 @@ export class PanelController {
   sidebarResetRoot(): void {
     this.clearSelectionWithUndo('已恢复工作区根目录');
     this.onResetScopeRoot();
+  }
+
+  /* ── 0.2.13：侧栏根目录下拉（最近目录 / 设为根目录 / 新建文件夹） ── */
+
+  private readRecentRoots(): Array<{ path: string; ts: number }> {
+    const raw = this.context.globalState.get<unknown>(RECENT_ROOTS_KEY);
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((e): e is { path: string; ts: number } =>
+        !!e && typeof (e as { path?: unknown }).path === 'string')
+      .map((e) => ({ path: e.path, ts: typeof e.ts === 'number' ? e.ts : 0 }));
+  }
+
+  private async pushRecentRoot(dir: string): Promise<void> {
+    const next = [
+      { path: dir, ts: Date.now() },
+      ...this.readRecentRoots().filter((e) => e.path !== dir),
+    ].slice(0, RECENT_ROOTS_MAX);
+    await this.context.globalState.update(RECENT_ROOTS_KEY, next);
+  }
+
+  /** 下拉候选：当前根目录、工作区根目录（若与当前不同）、最近用过的其它目录。 */
+  getSidebarRoots(): SidebarRoots {
+    const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+    const cur = this.state.scopeRoot ?? ws;
+    const segs = (p: string): string[] => p.split(/[\\/]/).filter(Boolean);
+    return {
+      current: cur
+        ? {
+            path: cur,
+            label: segs(cur).pop() || cur,
+            desc: `当前根目录 · ${this.state.flat.length} 个文件`,
+          }
+        : null,
+      workspace: ws && ws !== cur ? { path: ws, label: ws, desc: '工作区根目录' } : null,
+      recents: this.readRecentRoots()
+        .filter((e) => e.path !== cur && e.path !== ws)
+        .map((e) => ({ path: e.path, label: segs(e.path).slice(-2).join('/') || e.path, ts: e.ts })),
+    };
+  }
+
+  /** 下拉点目录 / 文件夹菜单「设为根目录」→ 以它为扫描根重扫（相对路径按当前根解析）。 */
+  async sidebarSetRoot(target: string): Promise<void> {
+    const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const base = this.state.scopeRoot ?? ws;
+    const dir = path.isAbsolute(target) || !base ? target : path.join(base, target);
+    if (dir === (this.state.scopeRoot ?? ws)) return; // 已是当前根目录
+    this.clearSelectionWithUndo('已切换根目录');
+    await this.applyScopeRoot(dir);
+  }
+
+  /** 下拉「新建文件夹…」→ 在当前根目录下创建子目录并刷新树。 */
+  async sidebarNewFolder(): Promise<void> {
+    const base = this.state.scopeRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!base) {
+      void vscode.window.showErrorMessage(`${DISPLAY_NAME}：未打开工作区，请先「选择其他文件夹…」。`);
+      return;
+    }
+    const name = await vscode.window.showInputBox({
+      title: '新建文件夹',
+      prompt: `在 ${base} 下新建子目录`,
+      placeHolder: '文件夹名称',
+      validateInput: (v) =>
+        v.trim() && !/[\\/:*?"<>|]/.test(v) ? undefined : '名称不能为空，且不能包含 \\ / : * ? " < > |',
+    });
+    const trimmed = name?.trim();
+    if (!trimmed) return;
+    const dir = path.join(base, trimmed);
+    try {
+      await vscode.workspace.fs.createDirectory(vscode.Uri.file(dir));
+    } catch (e) {
+      this.postError(e);
+      return;
+    }
+    await this.doScan({ refreshFiles: true, clearCache: false, sendInit: false });
+    this.postState(this.state.phase, `已新建文件夹：${dir}`);
   }
   /** 0.2.7 P1 F4：清空全部勾选（侧栏/批量条共用），可撤销。 */
   sidebarClearAll(): void { this.clearSelectionWithUndo('已清空全部勾选'); }
@@ -212,10 +327,30 @@ export class PanelController {
     const sel = flat.filter((f) => f.checked).length;
     return `根目录 ${root} · 已选 ${sel}/${flat.length} 个文件`;
   }
-  /** 0.2.10：打开面板时同时聚焦侧栏 TreeView（保证两个 view 一起出现）。 */
-  commandOpenPanelAndTree(): void {
-    void this.commandOpenPanel();
+  /**
+   * 0.2.12：图标/命令 = 双视图总开关。侧栏与编辑面板要么一起开、要么一起关：
+   *   两者都已打开 → 关闭编辑面板（onDidDispose 会联动收起侧栏）；
+   *   否则         → 显示侧栏容器并打开/聚焦编辑面板。
+   */
+  commandTogglePanelAndTree(): void {
+    const sidebarVisible = this.sidebarVisibleFn?.() ?? false;
+    if (this.panel && sidebarVisible) {
+      this.panel.dispose();
+      return;
+    }
     void vscode.commands.executeCommand('structeditFiles.focus');
+    void this.commandOpenPanel();
+  }
+
+  /** 0.2.12：侧栏隐藏（图标再次点击 / 切到其它视图）→ 同步关闭编辑面板。由 SidebarViewProvider 调用。 */
+  commandClosePanelForSidebar(): void {
+    if (!this.panel) return;
+    this.suppressSidebarClose = true;
+    try {
+      this.panel.dispose();
+    } finally {
+      this.suppressSidebarClose = false;
+    }
   }
 
   /** 0.2.5：每次重算/扫描后主动下发最新 diff，前端 S.diffs 始终跟随宿主 state。 */
@@ -264,7 +399,14 @@ export class PanelController {
     const panel = createPanel();
     this.panel = panel;
     const client = this.attachWebview(panel.webview);
-    panel.onDidDispose(() => this.detachClient(client), undefined, this.context.subscriptions);
+    // 0.2.12 双视图联动：用户直接关掉编辑器 Tab 时，同步收起侧栏（图标点击开合的另一半）。
+    // 由侧栏隐藏触发的 dispose 已置 suppressSidebarClose，不再反向关侧栏。
+    panel.onDidDispose(() => {
+      this.detachClient(client);
+      if (!this.suppressSidebarClose && this.sidebarVisibleFn?.()) {
+        void vscode.commands.executeCommand('workbench.action.closeSidebar');
+      }
+    }, undefined, this.context.subscriptions);
     this.context.subscriptions.push(panel);
     panel.webview.html = await buildHtml(panel.webview, this.extensionUri);
     return client;
@@ -484,7 +626,7 @@ export class PanelController {
           break;
         case 'undoLast': await this.onUndoLast(); break;
         case 'openFile': await this.onOpenFile(msg.uri, msg.line); break;
-        case 'previewFile': await this.onPreviewFile(msg.uri, msg.path); break;
+        case 'previewFile': await this.onPreviewFile(msg.uri, msg.path, msg.into); break;
         case 'copyToClipboard': {
           try {
             await vscode.env.clipboard.writeText(msg.text);
@@ -609,9 +751,16 @@ export class PanelController {
     });
     const dir = picked?.[0]?.fsPath;
     if (!dir) return; // 用户取消：范围保持不变
-    this.state.scopeRoot = dir;
+    await this.applyScopeRoot(dir);
+  }
+
+  /** 以 dir 为扫描根重扫，并记入「最近使用」。dir 等于工作区根时回到默认（scopeRoot=null）。 */
+  private async applyScopeRoot(dir: string): Promise<void> {
+    const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    this.state.scopeRoot = ws && dir === ws ? null : dir;
     this.textCache.clear();
     await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    await this.pushRecentRoot(dir);
     this.postState(this.state.phase, `扫描根目录已切换为：${dir}`);
   }
 
@@ -759,7 +908,8 @@ export class PanelController {
   /* ── 其余 Webview 消息 ─────────────────────────────────── */
 
   /** 双击文件行：只读预览源文件（带大小/截断保护），不改文件、不触发扫描。 */
-  private async onPreviewFile(uriOrPath: string, relPath: string): Promise<void> {
+  /** into='results'：结果预览区的原始内容（双击无改动文件），不收集结构节点。 */
+  private async onPreviewFile(uriOrPath: string, relPath: string, into?: 'results'): Promise<void> {
     const uriStr = this.uriOf(uriOrPath) || uriOrPath;
     const ext = extOf(relPath || uriStr);
     let text = '';
@@ -793,7 +943,7 @@ export class PanelController {
     const fmt: 'json' | 'yaml' | 'text' =
       low === 'json' || low === 'jsonc' ? 'json'
         : low === 'yaml' || low === 'yml' ? 'yaml' : 'text';
-    const nodes = !error && text ? collectPreviewNodes(text, fmt) : [];
+    const nodes = !error && text && into !== 'results' ? collectPreviewNodes(text, fmt) : [];
     this.post({
       type: 'fileContent',
       payload: {
@@ -804,6 +954,7 @@ export class PanelController {
         truncated,
         ...(fmt !== 'text' ? { nodes } : {}),
         ...(error ? { error } : {}),
+        ...(into ? { into } : {}),
       },
     });
   }
