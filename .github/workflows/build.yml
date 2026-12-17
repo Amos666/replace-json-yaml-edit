@@ -21,12 +21,12 @@ jobs:
       tag: ${{ steps.ver.outputs.tag }}
     steps:
       - name: Checkout (full history for tag ops)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           # node --test 直跑 .ts 依赖 Node 22.18+/24 的原生 type-stripping（Node 20 报 ERR_UNKNOWN_FILE_EXTENSION）
           node-version: '24'

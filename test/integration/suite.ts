@@ -160,10 +160,9 @@ test('0.2.7 恢复侧栏图标；主/备快捷键仍启动编辑器面板', asyn
   };
   assert.ok(pkg.contributes?.viewsContainers, '应声明 activitybar 容器');
   assert.ok(pkg.contributes?.views, '应声明侧栏 TreeView');
-  assert.ok(pkg.contributes?.menus?.['view/title'], '应有 view/title 菜单');
-  const vt = pkg.contributes?.menus?.['view/title'] as Array<{ command: string }> | undefined;
-  assert.ok(vt?.some((m) => m.command === 'structedit.filterFiles'),
-    'view/title 应有「过滤文件」按钮');
+  // 0.2.15：侧栏标题栏右侧按钮已按需求删除 —— view/title 菜单不应存在；
+  // 过滤/换根目录/刷新/清空等操作由侧栏 webview 内的下拉与行内菜单提供
+  assert.ok(!pkg.contributes?.menus?.['view/title'], '0.2.15 后不应再有 view/title 菜单（标题栏按钮已删除）');
   const kbs = pkg.contributes?.keybindings ?? [];
   assert.equal(kbs.length, 3, `快捷键应为主键 + 备用键 + 一键回退，实际 ${kbs.length} 个`);
   assert.equal(kbs[0].command, 'structedit.openPanel');
