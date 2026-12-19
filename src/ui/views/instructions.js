@@ -244,7 +244,7 @@ function renderInsRow(ins) {
     '<select class="ins-op" data-ins-field="' + opField + '" aria-label="操作类型">' +
     ops.map(function (o) { return '<option value="' + o[0] + '"' + (opVal === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
     '</select>' +
-    (!structured ? '<button type="button" class="btn btn-sec btn-sm ins-literal-btn" data-action="toggle-literal" data-id="' + esc(ins.id) + '" aria-pressed="' + (!!ins.literal) + '" title="字面量模式：查找串自动转义为正则，不做转义/元字符匹配">' + (ins.literal ? '字面量✓' : '字面量') + '</button>' : '') +
+    (!structured ? '<button type="button" class="btn btn-sec btn-sm ins-literal-btn" data-action="toggle-literal" data-id="' + esc(ins.id) + '" aria-pressed="' + (!!ins.literal) + '" title="字面量模式：查找串自动转义为正则，不做转义/元字符匹配">' + (ins.literal ? '字面量<span class="codicon codicon-check" aria-hidden="true"></span>' : '字面量') + '</button>' : '') +
     scopeCtrl +
     '<input class="ins-text ins-path" type="text" data-ins-field="' + (structured ? 'path' : 'pattern') + '" value="' + esc(ins[structured ? 'path' : 'pattern'] || '') + '" placeholder="' + (structured ? '路径 $.a.b[0].c' : (ins.literal ? '查找（字面量，自动转义）' : '模式（JS 正则源文本）')) + '" aria-label="' + (structured ? '结构化路径' : (ins.literal ? '查找字面量' : '匹配模式')) + '">' +
     valInput + typeOrFlags +

@@ -439,8 +439,8 @@ export const workspace = {
     async readFile(uri: UriImpl): Promise<Uint8Array> {
       // buildHtml 读 dist/ui/panel.html；测试环境可能还没跑 build，回退到 src 模板。
       let p = uri.fsPath;
-      if (p.endsWith(`${path.sep}dist${path.sep}ui${path.sep}panel.html`) && !fs.existsSync(p)) {
-        p = p.replace(`${path.sep}dist${path.sep}ui${path.sep}panel.html`, `${path.sep}src${path.sep}ui${path.sep}panel.html`);
+      if (/[\\/]dist[\\/]ui[\\/][\w.-]+\.html$/.test(p) && !fs.existsSync(p)) {
+        p = p.replace(`${path.sep}dist${path.sep}ui${path.sep}`, `${path.sep}src${path.sep}ui${path.sep}`);
       }
       const buf = fs.readFileSync(p);
       return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);

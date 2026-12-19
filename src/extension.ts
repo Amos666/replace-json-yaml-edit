@@ -24,6 +24,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const sidebar = new SidebarViewProvider(
     controller,
     (context.extension?.packageJSON as { version?: string } | undefined)?.version,
+    context.extensionUri,
   );
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('structeditFiles', sidebar, {
@@ -31,6 +32,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   controller.setTreeRefresh(() => sidebar.refresh());
+  // 0.2.16：主题 / 字体变化联动 —— workbench.colorTheme 与 editor.font* 变化时推送 Webview 重绘。
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration('workbench.colorTheme')
+      || e.affectsConfiguration('editor.fontFamily')
+      || e.affectsConfiguration('editor.fontSize')
+      || e.affectsConfiguration('editor.fontWeight')) {
+      controller.appearanceChanged();
+    }
+  }));
 
   // 所有命令统一 try/catch：错误以 {type:'error'} 回发 Webview，不静默吞掉（§9）。
   const safe = (fn: () => void | Promise<void>): (() => Promise<void>) => async () => {

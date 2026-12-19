@@ -107,6 +107,8 @@ test('Webview 资源随包分发；首开异步扫描项目根目录一次', asy
   for (const rel of [
     'dist/ui/panel.html', 'dist/ui/panel.css', 'dist/ui/panel.js',
     'dist/ui/codicon.css', 'dist/ui/codicon.ttf',
+    // 0.2.16：侧栏 WebviewView 的样式 / 脚本外提为独立文件，随包分发
+    'dist/ui/sidebar.html', 'dist/ui/sidebar.css', 'dist/ui/sidebar.js',
   ]) {
     await vscode.workspace.fs.stat(vscode.Uri.joinPath(ext.extensionUri, rel));
   }

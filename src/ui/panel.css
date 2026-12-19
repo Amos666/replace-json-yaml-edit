@@ -110,10 +110,12 @@
   --c-note-border: var(--vscode-notifications-border, var(--vscode-editorWidget-border, var(--vscode-panel-border, transparent)));
   --c-note-fg: var(--vscode-notifications-foreground, var(--vscode-editor-foreground));
 
-  /* 字体与密度 */
-  --font-ui: var(--vscode-font-family);
-  --font-code: var(--vscode-editor-font-family, var(--vscode-font-family));
-  --fs: var(--vscode-font-size);
+  /* 字体与密度：与 VS Code Webview 默认基线一致（editor-font-*，字号用 em 相对缩放） */
+  --font-ui: var(--vscode-editor-font-family);
+  --font-code: var(--vscode-editor-font-family);
+  --fs: var(--vscode-editor-font-size);
+  --fw: var(--vscode-editor-font-weight);
+  --c-icon: var(--vscode-icon-foreground);
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -134,6 +136,7 @@ body {
   color: var(--c-fg);
   font-family: var(--font-ui);
   font-size: var(--fs);
+  font-weight: var(--fw);
   line-height: 1.4;
   overflow: hidden;
 }
@@ -206,7 +209,7 @@ a { color: var(--c-link); }
   display: inline-flex; align-items: center; justify-content: center;
   width: var(--ctl-h); height: var(--ctl-h); padding: 0;
   border: 1px solid transparent; border-radius: var(--radius-sm);
-  background: transparent; color: var(--c-muted);
+  background: transparent; color: var(--c-icon);
   transition: background var(--t), color var(--t), border-color var(--t), opacity var(--t);
 }
 .icon-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--c-toolbar-hover); color: var(--c-fg); }
@@ -252,7 +255,7 @@ input[type="checkbox"], input[type="radio"] {
   font-family: "codicon"; font-size: 11px; line-height: 1;
 }
 .tri[aria-checked="mixed"]::after {
-  content: ""; width: 8px; height: 2px; border-radius: 1px;
+  content: ""; width: 8px; height: 2px; border-radius: var(--radius-sm);
   background: var(--c-check-on-fg);
 }
 
@@ -374,7 +377,7 @@ input.tag-new {
 /* 进度条：细条 + 官方 progressBar 配色 */
 .progressbar {
   display: inline-block; width: 96px; height: 4px;
-  border-radius: 2px; overflow: hidden;
+  border-radius: var(--radius-sm); overflow: hidden;
   background: color-mix(in srgb, var(--c-fg) 12%, transparent);
 }
 .progressbar > i {
@@ -759,7 +762,7 @@ input.tag-new {
   max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--font-code); color: var(--c-str);
 }
-.dist-row .dist-bar { flex: 1; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--c-fg) 12%, transparent); }
+.dist-row .dist-bar { flex: 1; height: 4px; border-radius: var(--radius-sm); overflow: hidden; background: color-mix(in srgb, var(--c-fg) 12%, transparent); }
 .dist-row .dist-bar > i { display: block; height: 100%; background: var(--c-set); }
 .dist-row .dist-n { color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .sample-item {
@@ -1327,6 +1330,16 @@ input.filter-input { width: 100%; padding-left: 24px; }
 /* ── 10. 四态：加载 / 空 / 错误 / 禁用 / 焦点 ────────────── */
 .state-skeleton { display: grid; gap: 6px; padding: var(--sp-1) 0; }
 .skel-line { height: 9px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--c-fg) 12%, transparent); }
+/* 骨架屏线宽（原为内联 style，外提为类以满足 CSP） */
+.skel-w52 { width: 52px; }
+.skel-w64 { width: 64px; }
+.skel-w120 { width: 120px; }
+.skel-p80 { width: 80%; }
+.skel-p84 { width: 84%; }
+.skel-p86 { width: 86%; }
+.skel-p90 { width: 90%; }
+.skel-p92 { width: 92%; }
+.skel-p96 { width: 96%; }
 
 /* 空态：居中图标 + 一句说明 + 主操作，不画虚线框 */
 .state-empty {
@@ -1491,8 +1504,18 @@ body.vscode-high-contrast-light .wiz-badge .wb-n { color: var(--c-fg); }
   .diff-head .diff-title { flex: 1 1 100%; }
 }
 
-/* ── 14. 动效降级 ────────────────────────────────────────── */
+/* ── 14. 动效降级：系统偏好 或 workbench.reduceMotion（body.vscode-reduce-motion） ── */
 @media (prefers-reduced-motion: reduce) {
   :root { --t: 0s; }
   *, *::before, *::after { animation-duration: 0s; animation-iteration-count: 1; transition-duration: 0s; }
 }
+body.vscode-reduce-motion { --t: 0s; }
+body.vscode-reduce-motion *, body.vscode-reduce-motion *::before, body.vscode-reduce-motion *::after {
+  animation-duration: 0s; animation-iteration-count: 1; transition-duration: 0s;
+}
+
+/* ── 15. 读屏（body.vscode-using-screen-reader）：关闭纯视觉动效，信息不依赖颜色 ── */
+body.vscode-using-screen-reader *, body.vscode-using-screen-reader *::before, body.vscode-using-screen-reader *::after {
+  animation: none; transition: none;
+}
+body.vscode-using-screen-reader .hit { text-decoration: underline; }

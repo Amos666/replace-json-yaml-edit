@@ -1416,6 +1416,9 @@ test('0.2.14 结果预览：无改动显原文，命中指令后显对比', asyn
 /* ── 0.2.11 侧栏改为按原型 HTML 渲染的 WebviewView（防止退回只改标题/注脚的假对齐） ── */
 test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', async () => {
   const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'controllers', 'sidebarView.ts'), 'utf8');
+  const sidebarHtml = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8');
+  const sidebarCss = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.css'), 'utf8');
+  const sidebarDom = sidebarHtml + fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8');
   const extSrc = fs.readFileSync(path.join(repoRoot, 'src', 'extension.ts'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
@@ -1423,10 +1426,11 @@ test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', 
   for (const marker of [
     'class="root-bar"', 'id="filter-input"',
     'class="side-scope"', 'id="side-tree"', 'class="side-note"',
-    'class="tree-row"', 'class="badge"', 'class="chg"',
+    'class="tree-row', 'class="badge"', 'class="chg',
   ]) {
-    assert.ok(sidebarSrc.includes(marker), '侧栏 HTML 缺少原型结构：' + marker);
+    assert.ok(sidebarDom.includes(marker), '侧栏 HTML 缺少原型结构：' + marker);
   }
+  assert.ok(sidebarCss.includes('.tree-row') && sidebarCss.includes('.cb'), '侧栏样式应外提到 sidebar.css');
   // 侧栏交互必须委托既有 controller API（勾选/过滤/根目录/打开文件）
   for (const api of [
     'sidebarSelect(', 'sidebarSelectFolder(', 'sidebarSetFilter(',
@@ -1446,7 +1450,8 @@ test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', 
 
 /* ── 0.2.13 侧栏根目录下拉：最近使用 / 设为根目录 / 新建文件夹 ── */
 test('0.2.13 侧栏根目录下拉：最近使用、设为根目录、新建文件夹', async () => {
-  const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'controllers', 'sidebarView.ts'), 'utf8');
+  const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8')
+    + fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8');
   for (const marker of [
     'id="root-dd"', 'id="root-q"', 'id="root-list"',
     '最近使用', '选择其他文件夹…', '新建文件夹…', '设为根目录',
@@ -1531,8 +1536,16 @@ test('0.2.13 侧栏根目录下拉：搜索 / 键盘 / 选中 / 取消（jsdom �
   };
   const controller = new PanelController(ctx as never);
   const { SidebarViewProvider } = await import('../../src/controllers/sidebarView.ts');
-  const provider = new SidebarViewProvider(controller as never);
-  const html = (provider as unknown as { buildHtml(): string }).buildHtml();
+  new SidebarViewProvider(controller as never);
+  // 侧栏资源已外提：按生产方式填充 sidebar.html 模板，再把外部脚本注入 jsdom 执行
+  const { fillWebviewTemplate } = await import('../../src/controllers/html.ts');
+  const html = fillWebviewTemplate(
+    { asWebviewUri: (u: unknown) => u, cspSource: 'https://test/' } as never,
+    stub.Uri.file(repoRoot) as never,
+    fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8'),
+    'sidebar',
+  );
+  const sidebarScript = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8');
 
   const posted: AnyMsg[] = [];
   const dom = new JSDOM(html, {
@@ -1549,6 +1562,7 @@ test('0.2.13 侧栏根目录下拉：搜索 / 键盘 / 选中 / 取消（jsdom �
     KeyboardEvent: typeof KeyboardEvent;
     Event: typeof Event;
   };
+  w.eval(sidebarScript);
   const doc = w.document;
   const q = (sel: string) => doc.querySelector(sel);
   const items = () => [...doc.querySelectorAll('#root-list .q-item')] as HTMLElement[];
@@ -1672,4 +1686,104 @@ test('0.2.13 侧栏根目录下拉：搜索 / 键盘 / 选中 / 取消（jsdom �
   const setRootItem = doc.querySelector('#ctx .mi[data-act="setroot"]') as HTMLElement;
   setRootItem.click();
   assert.deepEqual(lastMsg(), { type: 'setRoot', path: 'config' }, '文件夹菜单应发 setRoot');
+});
+
+/* ── 0.2.16 视觉对齐 VS Code 原生工作台：颜色 / 图标 / CSP 硬约束回归 ── */
+const uiDir = path.join(repoRoot, 'src', 'ui');
+const stripCssComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+test('0.2.16 样式：无硬编码色值，字体走 editor-font-*，三类主题/动效/读屏齐全', () => {
+  const colorLiteral = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
+  for (const file of ['panel.css', 'sidebar.css']) {
+    const css = stripCssComments(fs.readFileSync(path.join(uiDir, file), 'utf8'));
+    const bad = css.split('\n').filter((l) => colorLiteral.test(l));
+    assert.deepEqual(bad, [], file + ' 存在硬编码色值（应改用 var(--vscode-*)）');
+    assert.match(css, /--vscode-editor-font-family/, file + ' 字体应使用 --vscode-editor-font-family');
+    assert.match(css, /--vscode-editor-font-size/, file + ' 字号应使用 --vscode-editor-font-size');
+  }
+  // sidebar.css 逐项：原型硬编码色 → 官方 token
+  const side = stripCssComments(fs.readFileSync(path.join(uiDir, 'sidebar.css'), 'utf8'));
+  for (const token of [
+    '--vscode-sideBar-background', '--vscode-input-background', '--vscode-input-border',
+    '--vscode-list-hoverBackground', '--vscode-list-activeSelectionBackground',
+    '--vscode-list-activeSelectionForeground', '--vscode-focusBorder', '--vscode-descriptionForeground',
+    '--vscode-icon-foreground', '--vscode-list-errorForeground', '--vscode-menu-background',
+    '--vscode-menu-selectionBackground', '--vscode-widget-shadow', '--vscode-checkbox-background',
+    '--vscode-contrastBorder',
+  ]) {
+    assert.ok(side.includes(token), 'sidebar.css 缺少官方 token：' + token);
+  }
+  for (const themeHook of [
+    'body.vscode-high-contrast', 'body.vscode-high-contrast-light', 'body.vscode-light', 'body.vscode-dark',
+    'body.vscode-reduce-motion', 'body.vscode-using-screen-reader',
+  ]) {
+    assert.ok(side.includes(themeHook), 'sidebar.css 缺少主题/无障碍钩子：' + themeHook);
+  }
+  // panel.css 的 body class 与 VS Code 一致；不出现自造的 --vscode-* 变量名
+  const panel = stripCssComments(fs.readFileSync(path.join(uiDir, 'panel.css'), 'utf8'));
+  assert.ok(panel.includes('body.vscode-reduce-motion') && panel.includes('body.vscode-using-screen-reader'),
+    'panel.css 应响应 vscode-reduce-motion / vscode-using-screen-reader');
+});
+
+test('0.2.16 图标：Webview 内只用 codicon，且 ID 均存在于官方 codicon.css', () => {
+  const codiconCss = fs.readFileSync(path.join(repoRoot, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'), 'utf8');
+  const known = new Set([...codiconCss.matchAll(/\.codicon-([a-z0-9-]+):before/g)].map((m) => m[1]));
+  const sources = ['panel.html', 'sidebar.html', 'sidebar.js']
+    .concat(['views', 'ui', 'core'].flatMap((d) => fs.readdirSync(path.join(uiDir, d)).map((f) => `${d}/${f}`)))
+    .map((f) => fs.readFileSync(path.join(uiDir, f), 'utf8'));
+  for (const src of sources) {
+    assert.ok(!/<svg[\s>]/i.test(src), '不应出现自绘 <svg>，统一改用 codicon');
+    for (const m of src.matchAll(/codicon-([a-z0-9-]+)/g)) {
+      assert.ok(known.has(m[1]), `codicon ID 不存在：codicon-${m[1]}`);
+    }
+  }
+});
+
+test('0.2.16 CSP：样式/脚本外提，script 仅 nonce，资源经 asWebviewUri', async () => {
+  const { fillWebviewTemplate } = await import('../../src/controllers/html.ts');
+  const fake = {
+    asWebviewUri: (u: unknown) => ({ toString: () => `webview://test/${String((u as { path?: string }).path ?? u)}` }),
+    cspSource: 'https://csp.test',
+  } as never;
+  for (const name of ['panel', 'sidebar'] as const) {
+    const out = fillWebviewTemplate(fake, stub.Uri.file(repoRoot) as never,
+      fs.readFileSync(path.join(uiDir, `${name}.html`), 'utf8'), name);
+    assert.ok(!out.includes('{{'), name + ' 模板占位符未全部替换');
+    const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(out)?.[1] ?? '';
+    assert.match(csp, /script-src 'nonce-[^']+'/, name + ' script-src 应仅允许 nonce');
+    assert.ok(!/script-src[^;]*unsafe-inline/.test(csp), name + ' script-src 不应含 unsafe-inline');
+    assert.match(csp, /font-src https:\/\/csp\.test/, name + ' 需放行 codicon 字体源');
+    assert.match(csp, /style-src https:\/\/csp\.test/, name + ' 需放行外部样式源');
+    assert.ok(!/<style[\s>]/i.test(out), name + ' 不应有内联 <style>');
+    assert.ok(!/<script(?![^>]*nonce=)[\s>]/i.test(out), name + ' 不应有未带 nonce 的 <script>');
+    assert.match(out, new RegExp(`${name}\\.(css|js)`), name + ' 样式/脚本应为外部文件');
+  }
+  // 侧栏完全无内联 style；主面板仅保留 JS 渲染的数据型宽度（style-src-attr），<style> 块仍需 CSP 源
+  const sidebarHtml = fs.readFileSync(path.join(uiDir, 'sidebar.html'), 'utf8');
+  assert.ok(!/style="/.test(sidebarHtml), 'sidebar.html 不应有内联 style 属性');
+  const panelCsp = /Content-Security-Policy" content="([^"]*)"/.exec(fs.readFileSync(path.join(uiDir, 'panel.html'), 'utf8'))?.[1] ?? '';
+  assert.match(panelCsp, /style-src \{\{CSP_SOURCE\}\}; style-src-attr 'unsafe-inline';/,
+    '主面板 style-src 不应整体放开 unsafe-inline');
+});
+
+test('0.2.16 原生贡献点：命令图标用 codicon，主题/字体变化联动重绘', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+    contributes: { commands: Array<{ command: string; icon?: unknown }>; viewsContainers?: { activitybar?: Array<{ icon?: string }> } };
+  };
+  const withIcon = pkg.contributes.commands.filter((c) => c.icon);
+  assert.ok(withIcon.length >= 2, '过滤 / 清除过滤命令应带图标');
+  for (const c of withIcon) {
+    assert.equal(typeof c.icon, 'string', c.command + ' 图标应为 ThemeIcon 语法');
+    assert.match(String(c.icon), /^\$\([a-z0-9-]+\)$/, c.command + ' 图标应为 $(codicon-id)');
+  }
+  // 活动栏容器图标是 VS Code 要求的文件路径（不支持 codicon），必须保留为单色 SVG 资源
+  const container = pkg.contributes.viewsContainers?.activitybar?.[0]?.icon ?? '';
+  assert.match(container, /\.svg$/, '活动栏容器图标需为 SVG 文件');
+  for (const removed of ['resources/filter.svg', 'resources/clear-filter.svg']) {
+    assert.ok(!fs.existsSync(path.join(repoRoot, removed)), '自绘命令图标应删除：' + removed);
+  }
+  const extSrc = fs.readFileSync(path.join(repoRoot, 'src', 'extension.ts'), 'utf8');
+  assert.ok(extSrc.includes("onDidChangeConfiguration"), '应监听配置变化');
+  assert.ok(extSrc.includes("affectsConfiguration('workbench.colorTheme')"), '应监听 workbench.colorTheme');
+  assert.ok(extSrc.includes("affectsConfiguration('editor.fontFamily')"), '应监听字体设置');
 });

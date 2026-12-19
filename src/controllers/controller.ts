@@ -318,6 +318,16 @@ export class PanelController {
   }
   /** 侧栏读取当前过滤串（用于输入框回显与 message 展示）。 */
   getSidebarFilterText(): string { return this.state.filter.raw || ''; }
+
+  /**
+   * 0.2.16：主题 / 字体设置变化 → 通知 Webview 重绘。
+   * body 的 vscode-light / vscode-dark / vscode-high-contrast 类与 --vscode-* 变量由 VS Code 自动切换，
+   * 这里只重推当前状态触发重绘（不新增消息类型，不触碰业务状态）。
+   */
+  appearanceChanged(): void {
+    if (this.panel) this.postState(this.state.phase);
+    this.treeRefresh?.();
+  }
   /** 侧栏范围摘要（原型 side-scope：根目录 · 已选 N/M）。 */
   getSidebarScopeText(): string {
     const root = this.state.scopeRoot
@@ -396,7 +406,7 @@ export class PanelController {
   private async createPanelClient(): Promise<WebviewClient> {
     const existing = this.panelClient();
     if (existing) return existing;
-    const panel = createPanel();
+    const panel = createPanel(this.extensionUri);
     this.panel = panel;
     const client = this.attachWebview(panel.webview);
     // 0.2.12 双视图联动：用户直接关掉编辑器 Tab 时，同步收起侧栏（图标点击开合的另一半）。

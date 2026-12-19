@@ -2,7 +2,7 @@
   "name": "replace-json-yaml-edit",
   "displayName": "Batch Replace for JSON & YAML",
   "description": "Batch replace values across JSON, YAML and any text files by path or regex - preview every diff in a visual panel, apply to hundreds of files with one undo.",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "publisher": "ghemail",
   "license": "MIT",
   "icon": "resources/market-icon.png",
@@ -135,18 +135,12 @@
       {
         "command": "structedit.filterFiles",
         "title": "Batch Replace: Filter Files",
-        "icon": {
-          "light": "resources/filter.svg",
-          "dark": "resources/filter.svg"
-        }
+        "icon": "$(filter)"
       },
       {
         "command": "structedit.clearFilter",
         "title": "Batch Replace: Clear Filter",
-        "icon": {
-          "light": "resources/clear-filter.svg",
-          "dark": "resources/clear-filter.svg"
-        }
+        "icon": "$(clear-all)"
       }
     ],
     "menus": {

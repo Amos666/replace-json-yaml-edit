@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.16] - 2026-12-19
+
+UI 视觉对齐 VS Code 原生工作台（只改图标与样式，功能 / 交互 / 数据结构 / 消息协议不变）。
+
+### 样式
+- 侧栏 WebviewView 的内联 `<style>` / `<script>` / 自绘 SVG 全部外提：
+  `src/ui/sidebar.html` + `sidebar.css` + `sidebar.js`，经 `asWebviewUri` 加载，
+  `localResourceRoots` 收窄到 `dist/ui`，CSP 为 `cspSource` + nonce（侧栏无任何内联 style）。
+- 侧栏 25 处硬编码色值全部替换为 `--vscode-*` 官方变量；密度对齐原生列表
+  （行高 22px、文件图标 16px、复选框 18px、控件圆角 2px）。
+- 主面板字体改为 `--vscode-editor-font-family / -weight / -size`（与 VS Code Webview 默认基线一致）。
+- 新增 `body.vscode-reduce-motion`、`body.vscode-using-screen-reader` 降级规则；侧栏补齐 HC / HC Light 的
+  `contrastBorder` 规则。独立图标按钮颜色统一为 `--vscode-icon-foreground`。
+- 主面板 CSP：`style-src` 不再整体放开 `unsafe-inline`，仅 JS 渲染的数据型宽度保留 `style-src-attr`；
+  骨架屏 13 处内联宽度外提为类。
+
+### 图标
+- 侧栏 13 个自绘 SVG symbol → codicon（folder-opened / json / file-code / check / dash / chevron-* / close / search / add / copy / refresh / clear-all / check-all / ellipsis）。
+- 指令按钮的「字面量✓」字符 → `codicon-check`。
+- 命令贡献点图标 `resources/filter.svg`、`clear-filter.svg` → `$(filter)`、`$(clear-all)`（可被产品图标主题重定义）。
+
+### 主题联动
+- 宿主监听 `workbench.colorTheme` 与 `editor.font*` 配置变化，推送 Webview 重绘
+  （body 主题类与 `--vscode-*` 变量由 VS Code 自动切换；不新增消息类型）。
+
+### 测试
+- 单测 152/152（新增 4 项硬约束回归：无硬编码色值 / codicon ID 合法 / CSP / 原生贡献点图标）。
+
 ## [0.2.15] - 2026-12-17
 
 侧栏标题栏去按钮 + 过滤框真正过滤树 + 结果预览「无改动显原文 / 有改动显对比」。

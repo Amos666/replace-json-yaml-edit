@@ -1,0 +1,304 @@
+/* ============================================================================
+ * 批量修改 — 侧栏 WebviewView 样式
+ *
+ * 约束（与 panel.css 同源）：
+ *  - 颜色只用官方 --vscode-* 变量（经下方别名层），禁止 #hex / rgb() / hsl() 字面量。
+ *  - 字体：--vscode-editor-font-family / -weight / -size；字号用 em 相对缩放。
+ *  - 密度对齐原生列表：行高 22px、控件 22~26px、1px 边框、控件圆角 2px / 浮层 4px。
+ *  - 图标只用 codicon（codicon.css 经 asWebviewUri 加载）。
+ *  - 无渐变、无装饰；适配 vscode-light / vscode-dark / vscode-high-contrast(-light)、
+ *    vscode-reduce-motion、vscode-using-screen-reader。
+ * ==========================================================================*/
+
+/* ── 1. 令牌别名 ─────────────────────────────────────────── */
+:root {
+  /* 文本 */
+  --c-fg: var(--vscode-foreground);
+  --c-muted: var(--vscode-descriptionForeground);
+  --c-disabled: var(--vscode-disabledForeground);
+  --c-icon: var(--vscode-icon-foreground);
+
+  /* 背景 / 交互态 */
+  --c-bg: var(--vscode-sideBar-background);
+  --c-hover: var(--vscode-list-hoverBackground);
+  --c-active: var(--vscode-list-activeSelectionBackground);
+  --c-active-fg: var(--vscode-list-activeSelectionForeground);
+  --c-inactive: var(--vscode-list-inactiveSelectionBackground);
+
+  /* 边框 / 焦点 */
+  --c-border: var(--vscode-panel-border, transparent);
+  --c-contrast: var(--vscode-contrastBorder, transparent);
+  --c-focus: var(--vscode-focusBorder);
+  --c-wborder: var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+
+  /* 输入框 */
+  --c-in-bg: var(--vscode-input-background);
+  --c-in-fg: var(--vscode-input-foreground, var(--vscode-foreground));
+  --c-in-border: var(--vscode-input-border, transparent);
+  --c-ph: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
+
+  /* 复选框（与主面板 panel.css 同源） */
+  --c-check-bg: var(--vscode-checkbox-background, var(--vscode-input-background));
+  --c-check-border: var(--vscode-checkbox-border, var(--vscode-input-border, transparent));
+  --c-check-fg: var(--vscode-checkbox-foreground, var(--vscode-button-foreground));
+  --c-check-on-bg: var(--vscode-button-background);
+
+  /* 语义色 */
+  --c-error: var(--vscode-list-errorForeground, var(--vscode-errorForeground));
+
+  /* 下拉 / 菜单（Quick Pick 与上下文菜单观感） */
+  --c-menu-bg: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-sideBar-background)));
+  --c-menu-fg: var(--vscode-menu-foreground, var(--vscode-foreground));
+  --c-menu-border: var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border, transparent)));
+  --c-menu-sel: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+  --c-menu-sel-fg: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+  --c-quickSel: var(--vscode-quickInputList-focusBackground, var(--vscode-list-activeSelectionBackground));
+  --c-quickSel-fg: var(--vscode-quickInputList-focusForeground, var(--vscode-list-activeSelectionForeground));
+  --c-quickOutline: var(--vscode-quickInputList-focusOutline, var(--vscode-focusBorder));
+  --c-shadow: var(--vscode-widget-shadow, transparent);
+
+  /* 字体与密度 */
+  --font-ui: var(--vscode-editor-font-family);
+  --fs: var(--vscode-editor-font-size);
+  --row-h: 22px;
+  --ctl-h: 26px;
+  --indent: 8px;
+  --step: 14px;
+  --radius: 4px;
+  --radius-sm: 2px;
+  --t: 150ms ease;
+}
+
+/* ── 2. 基础 ─────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; padding: 0; }
+body {
+  background: var(--c-bg);
+  color: var(--c-fg);
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  font-weight: var(--vscode-editor-font-weight);
+  line-height: 1.4;
+  overflow: hidden;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 1px solid var(--c-focus); outline-offset: -1px; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background, transparent) transparent; }
+
+/* codicon：默认 14px，行内对齐；文件图标 16px（与原生文件图标同尺寸） */
+.codicon[class*='codicon-'] {
+  width: 1em; height: 1em; line-height: 1; vertical-align: text-bottom;
+  flex: none; display: inline-block;
+}
+
+#wrap { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+
+/* ── 3. 根目录条 + 下拉（Quick Pick 观感） ───────────────── */
+.root-wrap { position: relative; flex: none; }
+.root-bar {
+  display: flex; align-items: center; gap: 4px;
+  padding: 4px 8px; border-bottom: 1px solid var(--c-border);
+}
+.root-pick {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  height: var(--ctl-h); padding: 0 6px;
+  background: var(--c-in-bg); color: var(--c-in-fg);
+  border: 1px solid var(--c-in-border); border-radius: var(--radius-sm);
+  text-align: left;
+}
+.root-pick:hover { background: var(--c-hover); }
+.root-pick:focus, .root-pick:focus-visible, .root-pick[aria-expanded="true"] { border-color: var(--c-focus); outline: none; }
+.root-pick .codicon { color: var(--c-icon); }
+.root-pick .rp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.root-alt {
+  flex: none; width: var(--ctl-h); height: var(--ctl-h);
+  display: grid; place-items: center;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--c-muted);
+}
+.root-alt:hover { background: var(--c-hover); color: var(--c-fg); }
+
+.root-dd {
+  position: absolute; left: 8px; right: 8px; top: calc(100% + 2px); z-index: 60;
+  display: none; flex-direction: column;
+  background: var(--c-menu-bg); color: var(--c-menu-fg);
+  border: 1px solid var(--c-menu-border); border-radius: var(--radius);
+  box-shadow: var(--c-shadow);
+}
+.root-dd.on { display: flex; }
+.q-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--c-border); }
+.q-head .codicon { color: var(--c-icon); }
+.q-input {
+  flex: 1; min-width: 0; height: var(--row-h); padding: 0 4px;
+  background: var(--vscode-quickInput-background, transparent); color: var(--c-fg);
+  border: none; outline: none;
+}
+.q-input::placeholder { color: var(--c-ph); }
+.q-list { max-height: 300px; overflow: auto; padding: 0 0 2px; }
+.q-group {
+  padding: 4px 10px 2px; font-size: 0.85em; font-weight: 600;
+  color: var(--c-muted); border-bottom: 1px solid var(--c-border);
+}
+.q-item { display: flex; align-items: center; gap: 6px; height: var(--row-h); padding: 0 10px; color: var(--c-fg); }
+.q-item .codicon { color: var(--c-icon); }
+.q-item:hover { background: var(--c-hover); }
+.q-item.on { background: var(--c-quickSel); color: var(--c-quickSel-fg); outline: 1px solid var(--c-quickOutline); outline-offset: -1px; }
+.q-item.on .codicon, .q-item.on .d { color: inherit; }
+.q-item .k { font-weight: 600; flex: none; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-item .d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-muted); font-size: 0.85em; }
+.q-item .kb { margin-left: auto; flex: none; font-size: 0.85em; color: var(--c-muted); }
+.q-empty { padding: 4px 10px; font-size: 0.85em; color: var(--c-muted); }
+.q-foot {
+  display: flex; gap: 14px; padding: 4px 10px;
+  border-top: 1px solid var(--c-border); font-size: 0.85em; color: var(--c-muted);
+}
+
+/* ── 4. 过滤框 ───────────────────────────────────────────── */
+.filter-bar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--c-border); flex: none; }
+.filter-input {
+  flex: 1; min-width: 0; height: var(--ctl-h); padding: 0 6px;
+  background: var(--c-in-bg); color: var(--c-in-fg);
+  border: 1px solid var(--c-in-border); border-radius: var(--radius-sm); outline: none;
+}
+.filter-input::placeholder { color: var(--c-ph); }
+.filter-input:focus { border-color: var(--c-focus); }
+.filter-clear {
+  flex: none; width: var(--row-h); height: var(--row-h);
+  display: grid; place-items: center;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--c-muted);
+}
+.filter-clear:hover { background: var(--c-hover); color: var(--c-fg); }
+
+/* ── 5. 范围摘要 / 注脚 ──────────────────────────────────── */
+.side-scope {
+  flex: none; padding: 4px 10px;
+  font-size: 0.92em; color: var(--c-muted);
+  border-bottom: 1px solid var(--c-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.side-scope b { color: var(--c-fg); font-weight: 600; }
+.side-note {
+  flex: none; padding: 6px 10px;
+  border-top: 1px solid var(--c-border);
+  font-size: 0.85em; line-height: 1.5; color: var(--c-muted);
+}
+.side-ver { margin-left: 6px; color: var(--c-disabled); }
+
+/* ── 6. 文件树（对齐原生列表：22px 行高、16px 图标、18px 复选框） ── */
+.side-tree { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
+.tree-row {
+  display: flex; align-items: center; gap: 6px;
+  height: var(--row-h); padding-right: 10px;
+  padding-left: calc(var(--indent) + var(--d, 0) * var(--step));
+  white-space: nowrap;
+}
+.tree-row.is-file { padding-left: calc(var(--indent) + var(--step) + var(--d, 0) * var(--step)); }
+.tree-row:hover { background: var(--c-hover); }
+/* 当前行：原生 list.activeSelection 观感，左侧 2px 焦点条 */
+.tree-row.cur { background: var(--c-active); color: var(--c-active-fg); box-shadow: inset 2px 0 0 var(--c-focus); }
+.tree-row.cur .nm { color: inherit; }
+.tree-row.disabled { color: var(--c-disabled); }
+.tree-row.disabled .codicon { color: var(--c-disabled); }
+.tree-row .twisty { width: 16px; flex: 0 0 16px; display: grid; place-items: center; color: var(--c-muted); cursor: pointer; }
+.tree-row .twisty.empty { visibility: hidden; }
+.tree-row .twisty .codicon { font-size: 16px; width: 16px; height: 16px; }
+.tree-row .ico { font-size: 16px; width: 16px; height: 16px; color: var(--c-icon); }
+.tree-row .nm { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.tree-row .badge { margin-left: auto; font-size: 0.85em; color: var(--c-muted); }
+.tree-row .chg { margin-left: auto; font-size: 0.85em; color: var(--c-muted); padding-left: 8px; }
+.tree-row .chg.err { color: var(--c-error); }
+.tree-row .badge + .chg { margin-left: 8px; }
+.tree-row .row-menu {
+  margin-left: auto; display: none; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--c-muted); flex: none;
+}
+.tree-row:hover .row-menu { display: flex; }
+.tree-row .row-menu:hover { background: var(--c-hover); color: var(--c-fg); }
+.tree-row .badge + .row-menu, .tree-row .chg + .row-menu { margin-left: 4px; }
+
+/* 缩进层级：由 JS 写 depth-N 类，避免内联 style（CSP 不放开 style 属性） */
+.tree-row.d1 { --d: 1; }  .tree-row.d2 { --d: 2; }  .tree-row.d3 { --d: 3; }
+.tree-row.d4 { --d: 4; }  .tree-row.d5 { --d: 5; }  .tree-row.d6 { --d: 6; }
+.tree-row.d7 { --d: 7; }  .tree-row.d8 { --d: 8; }  .tree-row.d9 { --d: 9; }
+.tree-row.d10 { --d: 10; } .tree-row.d11 { --d: 11; } .tree-row.d12 { --d: 12; }
+.tree-row.d13 { --d: 13; } .tree-row.d14 { --d: 14; } .tree-row.d15 { --d: 15; }
+.tree-row.d16 { --d: 16; } .tree-row.d17 { --d: 17; } .tree-row.d18 { --d: 18; }
+.tree-row.d19 { --d: 19; } .tree-row.d20 { --d: 20; } .tree-row.d21 { --d: 21; }
+.tree-row.d22 { --d: 22; } .tree-row.d23 { --d: 23; } .tree-row.d24 { --d: 24; }
+.tree-row.d25 { --d: 25; } .tree-row.d26 { --d: 26; } .tree-row.d27 { --d: 27; }
+.tree-row.d28 { --d: 28; } .tree-row.d29 { --d: 29; } .tree-row.d30 { --d: 30; }
+.tree-row.d31 { --d: 31; }
+
+/* 复选框（原生 list checkbox 观感：18px、3px 圆角） */
+.cb {
+  width: 18px; height: 18px; flex: 0 0 18px;
+  display: grid; place-items: center;
+  background: var(--c-check-bg); border: 1px solid var(--c-check-border); border-radius: 3px;
+  color: transparent; cursor: pointer;
+}
+.cb:hover { border-color: var(--c-focus); }
+.cb .codicon { font-size: 14px; visibility: hidden; }
+.cb.on { background: var(--c-check-on-bg); border-color: var(--c-check-on-bg); color: var(--c-check-fg); }
+.cb.part { background: var(--c-check-bg); border-color: var(--c-focus); color: var(--c-check-fg); }
+.cb.on .codicon, .cb.part .codicon { visibility: visible; }
+
+/* ── 7. 文件夹行菜单（原生上下文菜单观感） ───────────────── */
+.ctx {
+  position: fixed; z-index: 99; display: none; flex-direction: column; min-width: 190px; padding: 4px 0;
+  background: var(--c-menu-bg); color: var(--c-menu-fg);
+  border: 1px solid var(--c-menu-border); border-radius: var(--radius);
+  box-shadow: var(--c-shadow);
+}
+.ctx.on { display: flex; }
+.ctx .mi { display: flex; align-items: center; gap: 8px; height: var(--row-h); padding: 0 12px; font-size: 0.92em; }
+.ctx .mi .codicon { color: var(--c-icon); }
+.ctx .mi:hover { background: var(--c-menu-sel); color: var(--c-menu-sel-fg); }
+.ctx .mi:hover .codicon { color: inherit; }
+.ctx .sep { height: 1px; background: var(--c-border); margin: 4px 0; }
+
+/* ── 8. 主题 / 动效 / 读屏 降级 ──────────────────────────── */
+/* HC / HC Light：层级靠 1px contrastBorder，不靠底色 */
+body.vscode-high-contrast .cb,
+body.vscode-high-contrast-light .cb,
+body.vscode-high-contrast .root-dd,
+body.vscode-high-contrast-light .root-dd,
+body.vscode-high-contrast .ctx,
+body.vscode-high-contrast-light .ctx,
+body.vscode-high-contrast .filter-input,
+body.vscode-high-contrast-light .filter-input,
+body.vscode-high-contrast .root-pick,
+body.vscode-high-contrast-light .root-pick { border: 1px solid var(--vscode-contrastBorder); }
+body.vscode-high-contrast .tree-row.cur,
+body.vscode-high-contrast-light .tree-row.cur,
+body.vscode-high-contrast .q-item.on,
+body.vscode-high-contrast-light .q-item.on { outline: 1px solid var(--vscode-contrastBorder); outline-offset: -1px; }
+body.vscode-high-contrast .tree-row .chg.err,
+body.vscode-high-contrast-light .tree-row .chg.err { text-decoration: underline; }
+body.vscode-high-contrast .tree-row.disabled,
+body.vscode-high-contrast-light .tree-row.disabled { color: var(--c-disabled); }
+body.vscode-high-contrast .root-dd,
+body.vscode-high-contrast-light .root-dd,
+body.vscode-high-contrast .ctx,
+body.vscode-high-contrast-light .ctx { box-shadow: none; }
+
+/* 亮色主题：焦点条在浅底上保持可见（沿用 focusBorder，无需额外色） */
+body.vscode-light .tree-row.cur { box-shadow: inset 2px 0 0 var(--c-focus); }
+body.vscode-dark .tree-row.cur { box-shadow: inset 2px 0 0 var(--c-focus); }
+
+/* 减少动效：系统偏好 或 workbench reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  :root { --t: 0s; }
+}
+body.vscode-reduce-motion { --t: 0s; }
+body.vscode-reduce-motion *, body.vscode-reduce-motion *::before, body.vscode-reduce-motion *::after {
+  animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important;
+}
+
+/* 读屏：去掉纯视觉动效；文本对比交给主题 */
+body.vscode-using-screen-reader *, body.vscode-using-screen-reader *::before, body.vscode-using-screen-reader *::after {
+  animation: none !important; transition: none !important;
+}
