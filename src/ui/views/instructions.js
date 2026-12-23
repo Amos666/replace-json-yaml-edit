@@ -23,6 +23,10 @@ import {
 } from '../core/i18n';
 
 import {
+  syncNote,
+} from '../core/structSync';
+
+import {
   applyDisabled,
 } from './disabled';
 
@@ -378,7 +382,8 @@ export function renderInstructions() {
   el('tab-text').setAttribute('aria-selected', String(eng === 'text'));
   const body = el('ins-body');
   if (!S.hasInit) { body.innerHTML = skeletonHtml(3); return; }
-  const list = S.instructions.filter(function (i) { return i.engine === eng; });
+  // 表单视图只渲染表单指令（yqScript 是「表单 ⇄ 表达式」同步的脚本镜像，只在表达式子模式显示）
+  const list = S.instructions.filter(function (i) { return i.engine === eng && i.yqScript === undefined; });
   const total = S.instructions.length;
   const mixed = S.instructions.some(function (i) { return i.engine === 'structured'; }) &&
     S.instructions.some(function (i) { return i.engine === 'text'; });
@@ -395,10 +400,17 @@ export function renderInstructions() {
   const langLabel = eng === 'structured'
     ? 'yq v4 · Mike Farah · YAML + JSON'
     : tr('已选 {n} 个文件（含 .yml / .json）', { n: Array.isArray(S.flat) ? S.flat.filter(function (f) { return f.checked; }).length : 0 });
+  // 0.2.18 反馈：表单 ⇄ 表达式同步状态徽标（有无法互转的内容时提示）
+  const sync = syncNote();
+  const syncHtml = eng === 'structured' && sync
+    ? '<span class="sync-note" title="' + esc(S.insSubMode === 'expr' ? tr('这些行无法转换为表单，切换表单时会要求确认丢弃') : tr('表单包含表达式不支持的功能，切换表达式时会要求确认')) + '">' +
+      ic('info') + ' ' + (S.insSubMode === 'expr' ? tr('有 {n} 行无法转换为表单', { n: sync }) : esc(sync)) + '</span>'
+    : '';
   let html = '<div class="mode-bar">' +
     subSeg +
     '<span class="label">' + (eng === 'structured' ? tr('语言') : tr('适用范围')) + '</span>' +
     '<span class="lang-select"><span>' + esc(langLabel) + '</span>' + ic('chevron-down') + '</span>' +
+    syncHtml +
     '<span class="spacer"></span>' +
     '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' ' + tr('添加') + (eng === 'structured' ? (S.insSubMode === 'expr' ? tr('指令') : tr('操作')) : tr('指令')) + '</button>' +
     '<button type="button" class="btn btn-sm" data-action="load-example">' + ic('symbol-function') + ' ' + tr('载入示例') + '</button>' +

@@ -26,6 +26,6 @@ export type { ExprResult } from './expression.ts';
 export type { PlanOptions, SessionFile, SessionPlan } from './engine.ts';
 export * from './selection.ts';
 export { collectPreviewNodes, linePathMapOf, linePathsOf } from './nodePaths.ts';
-export { parseYqSubset } from './yqExpr.ts';
-export type { YqParseResult } from './yqExpr.ts';
+export { parseYqSubset, quotedLiteral, instructionsToYq } from './yqExpr.ts';
+export type { YqParseResult, YqGenResult } from './yqExpr.ts';
 export type { PreviewNode } from './nodePaths.ts';

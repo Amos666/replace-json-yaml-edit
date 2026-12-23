@@ -28,9 +28,25 @@ import {
 } from '../core/state';
 
 import {
+  replaceFormInstructions,
+  syncFromForms,
+  syncFromScript,
+  yqInstruction,
+} from '../core/structSync';
+
+import {
   el,
+  esc,
   uid,
 } from '../core/util';
+
+import {
+  parseYqSubset,
+} from '../../core/yqExpr.ts';
+
+import {
+  YQ_SAMPLE,
+} from '../../shared/sampleYq.ts';
 
 import {
   t as tr,
@@ -145,6 +161,46 @@ function applyLiteralToInstruction(ins) {
   ins.textOp = 'replace';
 }
 
+/**
+ * 0.2.18 反馈：结构化「表单 ⇄ 表达式」自由切换 + 双向同步。
+ * 两边可完整互转时静默切换；有丢失时先弹确认框（用户确认后才转换）。
+ */
+function switchStructuredSubmode(toExpr) {
+  // 已在目标模式：不做转换（避免用表单重生成脚本，覆盖用户手写格式/注释）
+  if (toExpr === (S.insSubMode === 'expr')) return;
+  if (toExpr) {
+    const gen = syncFromForms(); // 先把当前表单镜像成脚本，lost 即「表达式表达不了的设置」
+    const go = function () {
+      S.insSubMode = 'expr'; persist();
+      commitInstructions(true); renderInstructions();
+      if (gen.lost.length) toast(tr('已切换到表达式；{lost} 未在表达式中显示，在表达式侧编辑后丢失', { lost: gen.lost.join('、') }));
+    };
+    if (gen.lost.length) {
+      showConfirm(tr('切换到表达式'),
+        '<p>' + tr('当前指令包含表达式不支持的功能（{lost}）。表达式只显示可转换的部分；若继续在表达式侧编辑，这些设置会丢失。', { lost: gen.lost.join('、') }) + '</p>' +
+        '<p class="sec-note">' + tr('取消则留在表单模式，全部设置保持不变。') + '</p>',
+        go);
+    } else go();
+    return;
+  }
+  const yq = yqInstruction();
+  const script = yq ? String(yq.yqScript || '') : '';
+  if (!script.trim()) { S.insSubMode = 'form'; persist(); renderInstructions(); return; }
+  const r = parseYqSubset(script);
+  const go = function () {
+    // 表单 = 可解析子集；确认后回到表单模式并按表单重生成脚本（无法解析的行同步丢弃）
+    replaceFormInstructions(r.instructions);
+    S.insSubMode = 'form'; persist();
+    commitInstructions(true); renderInstructions();
+  };
+  if (r.errors.length) {
+    showConfirm(tr('切换到表单'),
+      '<p>' + tr('表达式有 {n} 行无法转换为表单，切换后这些行会从两边一起丢失：', { n: r.errors.length }) + '</p>' +
+      '<p class="sec-note">' + esc(r.errors.join('；')) + '</p>',
+      go);
+  } else go();
+}
+
 export function onClick(e) {
   // 远程桌面 / VNC 常不派发 dblclick；用第二次 click 的 detail===2 兜底触发预览。
   if (e.detail === 2) {
@@ -254,6 +310,8 @@ export function onClick(e) {
       S.scopeEditId = S.scopeEditId === id ? null : id; renderInstructions(); break;
     }
     case 'ins-submode': {
+      // 0.2.18 反馈：结构化子模式切换 = 双向转换同步（必要时确认丢失项）
+      if (curEngine() === 'structured') { switchStructuredSubmode(t.getAttribute('data-mode') === 'expr'); break; }
       S.insSubMode = t.getAttribute('data-mode') === 'expr' ? 'expr' : 'form';
       persist(); renderInstructions(); break;
     }
@@ -282,7 +340,7 @@ export function onClick(e) {
       const eng = curEngine();
       const sample = eng === 'text'
         ? { pattern: '^(\\s*timeout:\\s*).*$', replacement: '$1timeout: 45' }
-        : { script: '# 修改表达式（yq v4 子集）\n.service.timeout = 45\n.service.retries = 3\ndel(.service.legacyMode)' };
+        : { script: YQ_SAMPLE };
       const apply = function () {
         if (eng === 'text') {
           // 文本模式：示例是 JS 正则，落到 sed 子模式的指令（没有则新增）
@@ -291,9 +349,7 @@ export function onClick(e) {
           if (!ti) { ti = newInstruction('text'); S.instructions.push(ti); }
           ti.textOp = 'replace'; ti.pattern = sample.pattern; ti.replacement = sample.replacement;
         } else {
-          let yq = S.instructions.find(function (i) { return i.yqScript !== undefined; });
-          if (!yq) { yq = newInstruction('structured'); yq.yqScript = ''; S.instructions.push(yq); }
-          yq.yqScript = sample.script;
+          syncFromScript(sample.script); // 脚本同步解析回表单指令，两边一致
           S.insSubMode = 'expr';
         }
         commitInstructions(true); renderInstructions(); toast(tr('已载入示例，可按需修改'));
@@ -607,13 +663,9 @@ export function onInput(e) {
       return;
     }
     if (field === 'yqScript') {
-      let yq = S.instructions.find(function (i) { return i.yqScript !== undefined; });
-      if (!yq) {
-        yq = newInstruction('structured');
-        yq.yqScript = '';
-        S.instructions.push(yq);
-      }
-      yq.yqScript = t.value;
+      // 0.2.18 反馈：表达式编辑 → 解析回表单指令（两边实时同步）；失败行留在脚本，
+      // 切换回表单时确认丢弃。UI 视图层同步高亮影子层与行号。
+      syncFromScript(t.value);
       // UI 视图层：同步高亮影子层与行号（纯渲染，不改数据语义）
       const area = t.closest('.expr-area');
       const hl = area ? area.querySelector('.code-hl') : null; if (hl) hl.innerHTML = yqHighlight(t.value);

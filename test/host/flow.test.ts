@@ -1057,7 +1057,7 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
   const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as {
-    document: Document; MessageEvent: typeof MessageEvent;
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
     dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
     acquireVsCodeApi?: unknown;
   };
@@ -1124,7 +1124,7 @@ test('0.2.9 切换修改模式后三处「已选」计数一致', async () => {
   const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as {
-    document: Document; MessageEvent: typeof MessageEvent;
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
     dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
     acquireVsCodeApi?: unknown;
   };
@@ -1359,7 +1359,7 @@ test('0.2.14 结果预览：无改动显原文，命中指令后显对比', asyn
   const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as {
-    document: Document; MessageEvent: typeof MessageEvent;
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
     dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
     acquireVsCodeApi?: unknown;
   };
@@ -1587,6 +1587,178 @@ test('0.2.18 onPreviewFile：fileContent 载荷携带逐行 key 路径', async (
   assert.equal(lp![1], '$.version', '第 2 行 key 路径应为 $.version');
   assert.equal(lp![2], '$.name', '第 3 行 key 路径应为 $.name');
   assert.ok((fc?.payload?.nodes ?? []).length >= 2, '结构节点清单也应存在');
+});
+
+/* ── 0.2.18 反馈：git 式逐行对齐 —— 变化区内公共行保留为 context，不整段标红绿 ── */
+test('0.2.18 diffLines：变化区内公共行对齐为 context（git 式逐行对比）', async () => {
+  const { diffLines, makeFileDiff } = await import('../../src/controllers/scan.ts');
+
+  const before = ['{', '  "a": "1",', '  "keep": {', '    "x": 1,', '  },', '  "b": "2",', '}'];
+  const after = ['{', '  "a": "9",', '  "keep": {', '    "x": 1,', '  },', '  "b": "8",', '}'];
+  const lines = diffLines(before, after);
+  assert.deepEqual(
+    lines.map((l) => l.kind),
+    ['context', 'remove', 'add', 'context', 'context', 'context', 'remove', 'add', 'context'],
+    '两处单行修改之间的公共行应保留为 context（而非整段 remove+add）',
+  );
+  assert.equal(lines[3].text, '  "keep": {', '公共行内容对齐');
+  assert.equal(lines[1].oldNo, 2, '删除行保留原行号');
+  assert.equal(lines[2].newNo, 2, '新增行保留新行号');
+  assert.equal(lines[6].oldNo, 6, '第二处删除行行号正确');
+  assert.equal(lines[7].newNo, 6, '第二处新增行行号正确');
+
+  // 纯插入/删除不产生成对 remove+add
+  assert.deepEqual(
+    diffLines(['a', 'b', 'c'], ['a', 'X', 'b', 'c']).map((l) => l.kind),
+    ['context', 'add', 'context', 'context'],
+  );
+  assert.deepEqual(
+    diffLines(['a', 'b', 'c'], ['a', 'c']).map((l) => l.kind),
+    ['context', 'remove', 'context'],
+  );
+
+  // makeFileDiff：两个补丁之间夹公共行 → 公共行仍是 context 且带 key 路径
+  const rec = (patches: import('../../src/core/types.ts').MinimalPatch[]): import('../../src/controllers/types.ts').FileRecord => ({
+    uri: 'file:///a.json', relPath: 'a.json', name: 'a.json', ext: 'json',
+    applicable: true, instructionCount: 1, changeCount: patches.length, checked: true,
+    hitRanges: [], hash: 'h', patches, parseErrors: [], conflictIds: [], scanned: true,
+  });
+  const text = [
+    '{',
+    '  "service": {',
+    '    "timeout": 30,',
+    '    "port": 80,',
+    '    "retries": 2',
+    '  }',
+    '}',
+  ].join('\n');
+  const s1 = text.indexOf('"timeout": 30');
+  const s2 = text.indexOf('"retries": 2');
+  const diff = makeFileDiff(rec([
+    {
+      match: { instructionId: 'i1', engine: 'structured', segs: ['service', 'timeout'], range: { start: s1, end: s1 + 13 }, oldValue: '30', line: 3 },
+      start: s1, end: s1 + 13, newText: '"timeout": 45',
+    },
+    {
+      match: { instructionId: 'i2', engine: 'structured', segs: ['service', 'retries'], range: { start: s2, end: s2 + 12 }, oldValue: '2', line: 5 },
+      start: s2, end: s2 + 12, newText: '"retries": 5',
+    },
+  ]), text);
+  const portCtx = diff.lines.find((l) => l.kind === 'context' && l.text === '    "port": 80,');
+  assert.ok(portCtx, '两个补丁之间的 port 行应保留为 context（而非整段标红绿）');
+  assert.equal(portCtx!.path, '$.service.port', '公共行悬停仍可看 key 路径');
+  const dels = diff.lines.filter((l) => l.kind === 'remove');
+  const adds = diff.lines.filter((l) => l.kind === 'add');
+  assert.equal(dels.length, 2, '只标真正被修改的两行');
+  assert.equal(adds.length, 2, '只标真正被修改的两行');
+  assert.ok(dels.every((l) => l.path), '删除行带节点路径');
+});
+
+/* ── 0.2.18 反馈：结构化「表单 ⇄ 表达式」双向同步 + 切换丢失确认 ── */
+test('0.2.18 表单⇄表达式双向同步：表单生成脚本、脚本回填表单、复杂行切换需确认', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+    acquireVsCodeApi?: unknown;
+  };
+  const posted: Array<Record<string, unknown>> = [];
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: Record<string, unknown>) => { posted.push(m); },
+    getState: () => null, setState: () => {},
+  });
+  const panelJs = await bundleWebview();
+  w.eval(panelJs);
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+  const modal = () => w.document.querySelector('#confirm-modal') as HTMLElement;
+  const lastIns = (): Array<Record<string, unknown>> | null => {
+    for (let i = posted.length - 1; i >= 0; i -= 1) {
+      if (posted[i].type === 'setInstructions') return posted[i].instructions as Array<Record<string, unknown>>;
+    }
+    return null;
+  };
+
+  msg('init', {
+    title: '批量修改', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [], flat: [],
+    counts: { changes: 0, files: 0, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 0, total: 0 },
+    phase: 'input',
+  });
+
+  // 表单模式：添加一条指令 $.aa.bb = 112
+  w.eval(`document.querySelector('[data-action="add-ins"]')?.click();`);
+  await until(() => !!w.document.querySelector('.ins-row .ins-path'), '应出现表单指令行');
+  const pathInput = w.document.querySelector('.ins-row .ins-path') as HTMLInputElement;
+  pathInput.value = '$.aa.bb';
+  pathInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  const valInput = w.document.querySelector('.ins-value') as HTMLInputElement;
+  valInput.value = '112';
+  valInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+
+  // 切到表达式：无丢失 → 不弹框静默切换，脚本与表单同步
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="expr"]')?.click();`);
+  await until(() => !!w.document.querySelector('#yq-input'), '应出现表达式编辑器');
+  assert.ok(!modal().hidden === false, '无丢失内容时切换不弹确认框');
+  const yq = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
+  assert.equal(yq.value, '$.aa.bb = 112\n', '表达式应与表单同步生成');
+  // 下发载荷：表单权威 + 脚本镜像（enabled:false，宿主规划忽略）
+  const pl = lastIns();
+  assert.ok(pl && pl.length === 2, `载荷应为 表单+镜像 两条，实际 ${JSON.stringify(pl)}`);
+  assert.equal(pl![1].enabled, false, '脚本镜像应停用（不参与规划）');
+
+  // 表达式编辑：追加 del 行 → 表单侧自动回填
+  yq.value = '$.aa.bb = 112\ndel($.aa.cc)\n';
+  yq.dispatchEvent(new w.Event('input', { bubbles: true }));
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="form"]')?.click();`);
+  await until(() => w.document.querySelectorAll('.ins-row').length === 2, '脚本应同步出两条表单指令');
+  const paths = Array.from(w.document.querySelectorAll('.ins-row .ins-path'))
+    .map((n) => (n as HTMLInputElement).value);
+  assert.deepEqual(paths, ['$.aa.bb', '$.aa.cc'], 'set 与 del 都应回填到表单');
+
+  // 复杂行（一期不支持的 |=）：切回表单弹确认框，确认后丢弃无法转换的行
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="expr"]')?.click();`);
+  await until(() => !!w.document.querySelector('#yq-input'), '应回到表达式编辑器');
+  const yq2 = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
+  yq2.value = '$.aa.bb = 112\n$.aa.bb |= 5\n';
+  yq2.dispatchEvent(new w.Event('input', { bubbles: true }));
+  // 载荷切到「脚本权威」：只下发 yq 指令（enabled），避免表单子集造成重复修改
+  await until(() => {
+    const p = lastIns();
+    return !!p && p.length === 1 && typeof p[0].yqScript === 'string' && p[0].enabled === true;
+  }, '含无法解析行的脚本应整体下发 yq 指令');
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="form"]')?.click();`);
+  await until(() => !modal().hidden, '应弹出转换丢失确认框');
+  assert.ok(
+    (w.document.querySelector('#confirm-body')?.textContent || '').includes('无法转换为表单'),
+    '确认框应说明会丢失行',
+  );
+  w.eval(`document.querySelector('[data-action="confirm-ok"]')?.click();`);
+  await until(() => w.document.querySelectorAll('.ins-row .ins-path').length === 1, '确认后回到表单');
+  const paths2 = Array.from(w.document.querySelectorAll('.ins-row .ins-path'))
+    .map((n) => (n as HTMLInputElement).value);
+  assert.deepEqual(paths2, ['$.aa.bb'], '无法解析的行确认后被丢弃');
+
+  // 表单含表达式不支持的功能（严格策略）→ 切表达式弹确认；确认后脚本行保留、设置仅存表单
+  const strictSel = w.document.querySelector('.ins-row .ins-strict') as HTMLSelectElement;
+  strictSel.value = '1';
+  strictSel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="expr"]')?.click();`);
+  await until(() => !modal().hidden, '表单含严格策略时切表达式应弹确认框');
+  assert.ok(
+    (w.document.querySelector('#confirm-body')?.textContent || '').includes('严格变更策略'),
+    '确认框应列出丢失项',
+  );
+  w.eval(`document.querySelector('[data-action="confirm-ok"]')?.click();`);
+  await until(() => !!w.document.querySelector('#yq-input'), '确认后进入表达式模式');
+  const yq3 = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
+  assert.equal(yq3.value, '$.aa.bb = 112\n', '脚本只含可转换行（严格策略不写入脚本）');
+  const pl2 = lastIns();
+  assert.ok(pl2 && pl2.length === 2, '表单仍保留完整设置（非破坏性切换）');
+  assert.equal(pl2![0].strict, true, '表单侧严格策略仍在');
+  assert.equal(pl2![1].enabled, false, '脚本镜像停用');
 });
 
 /* ── 0.2.18 结果预览默认左右对比：配对行、悬停路径提示、双击复制 key 路径 ── */

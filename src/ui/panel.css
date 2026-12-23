@@ -599,6 +599,8 @@ input.tag-new {
 /* 语言 / 适用范围是只读信息，不做下拉框外观，避免暗示可点 */
 .lang-select { display: inline-flex; align-items: center; gap: 4px; color: var(--c-muted); font-size: 0.88em; }
 .lang-select .codicon { display: none; }
+/* 0.2.18 反馈：表单 ⇄ 表达式同步状态徽标（有无法互转的内容时出现） */
+.sync-note { display: inline-flex; align-items: center; gap: 4px; color: var(--c-warn); font-size: 0.86em; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ins-list { display: grid; gap: 6px; }
 .ins-row {

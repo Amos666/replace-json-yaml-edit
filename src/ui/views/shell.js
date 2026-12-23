@@ -154,7 +154,8 @@ export function renderWizard() {
   const w = el('wizard'); if (!w) return;
   // 每步实时状态徽标：① 已选 N ② 指令 N ③ 变更 N（不抢主色，tabular-nums）
   const badgeLabels = [t('已选'), t('指令'), t('变更')];
-  const badgeVals = [selectedUris().length, S.instructions.length, S.counts.changes || 0];
+  // 脚本镜像指令（yqScript）不计入「指令 N」徽标
+  const badgeVals = [selectedUris().length, S.instructions.filter(function (i) { return i.yqScript === undefined; }).length, S.counts.changes || 0];
   const steps = STEPS.map(function (st, i) {
     return (i ? '<span class="wiz-sep" aria-hidden="true"></span>' : '') +
       '<button type="button" class="wiz-step' + (st.id < S.step ? ' is-done' : '') + '" data-action="wizard-step" data-step="' + st.id + '"' +

@@ -367,24 +367,120 @@ export function mergeSingleDirChains(nodes: TreeNode[]): TreeNode[] {
   });
 }
 
-/** 行级 diff（公共前缀/后缀法，局部补丁足够且 O(n)）。 */
+/**
+ * 行级 diff（git 风格最小化）：公共行保留为 context，只把真正变化的行标为
+ * remove/add。整体先裁剪公共前缀/后缀；变化区若较大，先用「唯一公共行锚点」
+ * （patience diff）切分，块间再用 LCS 动态规划对齐 —— 大段改动也能逐行对照，
+ * 而不是整段标红标绿。
+ */
 export function diffLines(before: string[], after: string[]): DiffLine[] {
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
-  let eb = before.length - 1;
-  let ea = after.length - 1;
-  while (eb >= start && ea >= start && before[eb] === after[ea]) { eb -= 1; ea -= 1; }
-  const lines: DiffLine[] = [];
-  let oldNo = 1;
-  let newNo = 1;
-  const context = (text: string): void => {
-    lines.push({ kind: 'context', text, oldNo: oldNo++, newNo: newNo++ });
+  type Op = { k: 'ctx' | 'del' | 'add'; b?: number; a?: number };
+  const ops: Op[] = [];
+  const DP_CELLS_LIMIT = 2_000_000; // LCS DP 内存上限（Uint32Array ≈ 8MB）
+
+  // [bs,be) × [as,ae) 区域内：唯一公共行锚点（两侧都只出现一次的相同行），
+  // 按 before 顺序取最长递增子序列作为对齐锚，锚间递归。
+  const uniqueAnchors = (bs: number, be: number, as: number, ae: number): Array<[number, number]> => {
+    const bCount = new Map<string, number>();
+    for (let i = bs; i < be; i += 1) bCount.set(before[i], (bCount.get(before[i]) ?? 0) + 1);
+    const aCount = new Map<string, number>();
+    const aFirst = new Map<string, number>();
+    for (let j = as; j < ae; j += 1) {
+      aCount.set(after[j], (aCount.get(after[j]) ?? 0) + 1);
+    }
+    for (let j = ae - 1; j >= as; j -= 1) {
+      if ((aCount.get(after[j]) ?? 0) === 1) aFirst.set(after[j], j);
+    }
+    const pairs: Array<[number, number]> = [];
+    for (let i = bs; i < be; i += 1) {
+      const line = before[i];
+      if ((bCount.get(line) ?? 0) !== 1) continue;
+      const aj = aFirst.get(line);
+      if (aj !== undefined) pairs.push([i, aj]);
+    }
+    // patience LIS：按 b 序遍历，维护 a 严格递增的堆顶，回溯出锚点链
+    const tops: number[] = [];
+    const topPair: number[] = [];
+    const prev = new Array<number>(pairs.length).fill(-1);
+    for (let p = 0; p < pairs.length; p += 1) {
+      const ai = pairs[p][1];
+      let lo = 0;
+      let hi = tops.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (tops[mid] < ai) lo = mid + 1; else hi = mid; }
+      if (lo === tops.length) { tops.push(ai); topPair.push(p); } else { tops[lo] = ai; topPair[lo] = p; }
+      prev[p] = lo > 0 ? topPair[lo - 1] : -1;
+    }
+    const out: Array<[number, number]> = [];
+    let cur = tops.length ? topPair[tops.length - 1] : -1;
+    while (cur !== -1) { out.push(pairs[cur]); cur = prev[cur]; }
+    return out.reverse();
   };
-  for (let i = 0; i < start; i += 1) context(before[i]);
-  for (let i = start; i <= eb; i += 1) lines.push({ kind: 'remove', text: before[i], oldNo: oldNo++ });
-  for (let i = start; i <= ea; i += 1) lines.push({ kind: 'add', text: after[i], newNo: newNo++ });
-  for (let i = eb + 1; i < before.length; i += 1) context(before[i]);
-  return lines;
+
+  // 小区域直接 LCS DP（回溯时优先删后加，remove 成组出现在 add 之前）
+  const dpRegion = (bs: number, be: number, as: number, ae: number): void => {
+    const n = be - bs;
+    const m = ae - as;
+    const w = m + 1;
+    const dp = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i -= 1) {
+      const rowBase = i * w;
+      const nextBase = rowBase + w;
+      for (let j = m - 1; j >= 0; j -= 1) {
+        dp[rowBase + j] = before[bs + i] === after[as + j]
+          ? dp[nextBase + j + 1] + 1
+          : Math.max(dp[nextBase + j], dp[rowBase + j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (before[bs + i] === after[as + j]) { ops.push({ k: 'ctx', b: bs + i, a: as + j }); i += 1; j += 1; } else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) { ops.push({ k: 'del', b: bs + i }); i += 1; } else { ops.push({ k: 'add', a: as + j }); j += 1; }
+    }
+    for (; i < n; i += 1) ops.push({ k: 'del', b: bs + i });
+    for (; j < m; j += 1) ops.push({ k: 'add', a: as + j });
+  };
+
+  const region = (bs: number, be: number, as: number, ae: number, depth: number): void => {
+    while (bs < be && as < ae && before[bs] === after[as]) { ops.push({ k: 'ctx', b: bs, a: as }); bs += 1; as += 1; }
+    const suffix: Array<[number, number]> = [];
+    let eb = be;
+    let ea = ae;
+    while (eb > bs && ea > as && before[eb - 1] === after[ea - 1]) { eb -= 1; ea -= 1; suffix.push([eb, ea]); }
+    const n = eb - bs;
+    const m = ea - as;
+    if (n === 0 && m === 0) {
+      // 区域完全对齐
+    } else if (n * m <= DP_CELLS_LIMIT) {
+      dpRegion(bs, eb, as, ea);
+    } else if (depth < 40) {
+      const anchors = uniqueAnchors(bs, eb, as, ea);
+      if (anchors.length) {
+        let pb = bs;
+        let pa = as;
+        for (const [bi, ai] of anchors) {
+          region(pb, bi, pa, ai, depth + 1);
+          ops.push({ k: 'ctx', b: bi, a: ai });
+          pb = bi + 1;
+          pa = ai + 1;
+        }
+        region(pb, eb, pa, ea, depth + 1);
+      } else {
+        for (let i = bs; i < eb; i += 1) ops.push({ k: 'del', b: i });
+        for (let j = as; j < ea; j += 1) ops.push({ k: 'add', a: j });
+      }
+    } else {
+      for (let i = bs; i < eb; i += 1) ops.push({ k: 'del', b: i });
+      for (let j = as; j < ea; j += 1) ops.push({ k: 'add', a: j });
+    }
+    for (let x = suffix.length - 1; x >= 0; x -= 1) ops.push({ k: 'ctx', b: suffix[x][0], a: suffix[x][1] });
+  };
+
+  region(0, before.length, 0, after.length, 0);
+  return ops.map((op) => op.k === 'ctx'
+    ? { kind: 'context' as const, text: before[op.b!], oldNo: op.b! + 1, newNo: op.a! + 1 }
+    : op.k === 'del'
+      ? { kind: 'remove' as const, text: before[op.b!], oldNo: op.b! + 1 }
+      : { kind: 'add' as const, text: after[op.a!], newNo: op.a! + 1 });
 }
 
 export function makeFileDiff(rec: FileRecord, text: string): FileDiff {

@@ -19,6 +19,10 @@ import {
 } from '../core/state';
 
 import {
+  migrateInstructions,
+} from '../core/structSync';
+
+import {
   el,
 } from '../core/util';
 
@@ -68,6 +72,7 @@ export function onInit(p) {
   S.localePref = p.locale || 'auto';
   S.title = p.title || S.title;
   S.instructions = Array.isArray(p.instructions) ? p.instructions.map(normalizeIns) : [];
+  migrateInstructions(); // 0.2.18 反馈：恢复表单 ⇄ 表达式镜像（表单权威，或纯脚本会话解析回表单）
   S.selection = normalizeSelection(p.selection);
   // 多级筛选条件只存在前端：面板重开时优先保留本地持久化的条件，
   // 仅当本地完全没有条件时才采用宿主下发的 raw（兼容旧表达式）。
