@@ -1,4 +1,5 @@
 import type { FileChangePlan, Instruction, MinimalPatch } from './types.ts';
+import { ht } from '../shared/i18n.ts';
 import { matchScope, structuredFormatOf } from './extensionPolicy.ts';
 import { planJsonc } from './jsoncAdapter.ts';
 import { planYaml } from './yamlAdapter.ts';
@@ -93,7 +94,7 @@ export function planFile(
       patches.push(...r.patches);
       if (r.parseErrors) parseErrors.push(...r.parseErrors);
     } catch (e) {
-      parseErrors.push(`YAML 指令规划失败：${(e as Error).message}（已跳过）`);
+      parseErrors.push(ht('YAML 指令规划失败：{msg}（已跳过）', { msg: (e as Error).message }));
     }
   }
   // 文本指令不受结构化解析失败影响，照常执行（§5.4）
@@ -104,14 +105,14 @@ export function planFile(
       if (r.skipReason) parseErrors.push(r.skipReason);
       if (r.errors) parseErrors.push(...r.errors);
     } catch (e) {
-      parseErrors.push(`文本指令规划失败：${(e as Error).message}（已跳过）`);
+      parseErrors.push(ht('文本指令规划失败：{msg}（已跳过）', { msg: (e as Error).message }));
     }
   }
 
   const conflicts = detectConflicts(patches);
   if (conflicts.length) {
     // 同文件冲突 → 整体标红、列出冲突对，不部分应用
-    parseErrors.push(`补丁区间重叠冲突：${conflicts.map(([a, b]) => `${a} ↔ ${b}`).join('，')}`);
+    parseErrors.push(ht('补丁区间重叠冲突：{pairs}', { pairs: conflicts.map(([a, b]) => `${a} ↔ ${b}`).join('，') }));
     return { uri: fileName, format, parseErrors, patches: [] };
   }
 

@@ -8,6 +8,7 @@ import { validateInstruction } from '../core/index.ts';
 import type {
   Engine, FileScope, Instruction, StructOp, TextOp, ValueType,
 } from '../core/types.ts';
+import { ht } from '../shared/i18n.ts';
 import { EXPRESSION_SET_VERSION } from './types.ts';
 import type { ExpressionSetV3 } from './types.ts';
 
@@ -43,7 +44,7 @@ export interface NormalizedSet {
 export function normalizeExpressionSet(raw: unknown): NormalizedSet {
   const warnings: string[] = [];
   if (!raw || typeof raw !== 'object') {
-    throw new Error('表达式集不是合法的 JSON 对象。');
+    throw new Error(ht('表达式集不是合法的 JSON 对象。'));
   }
   const o = raw as Record<string, unknown>;
   const version = typeof o.version === 'number' ? o.version : 2;
@@ -68,10 +69,10 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
       const mode = asString(rs.mode);
       if (mode === 'custom') {
         if (rs.include !== undefined && !Array.isArray(rs.include)) {
-          warnings.push(`指令 ${id}：custom.include 应为字符串数组。`);
+          warnings.push(ht('指令 {id}：custom.include 应为字符串数组。', { id }));
         }
         if (rs.exclude !== undefined && !Array.isArray(rs.exclude)) {
-          warnings.push(`指令 ${id}：custom.exclude 应为字符串数组。`);
+          warnings.push(ht('指令 {id}：custom.exclude 应为字符串数组。', { id }));
         }
         fileScope = {
           mode: 'custom',
@@ -80,7 +81,7 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
         };
       } else {
         if (mode !== 'all') {
-          warnings.push(`指令 ${id}：文本指令不支持 ${mode || '未知'} 扩展名策略，已改为 all。`);
+          warnings.push(ht('指令 {id}：文本指令不支持 {mode} 扩展名策略，已改为 all。', { id, mode: mode || ht('未知') }));
         }
         fileScope = { mode: 'all' };
       }
@@ -120,7 +121,7 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
       };
     }
     const err = validateInstruction(ins);
-    if (err) warnings.push(`指令 ${id}：${err}`);
+    if (err) warnings.push(ht('指令 {id}：{err}', { id, err }));
     instructions.push(ins);
   }
 
@@ -129,13 +130,13 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
   const overrides = sel.overrides && typeof sel.overrides === 'object'
     ? (sel.overrides as Record<string, unknown>) : {};
   if (sel.treeFilter !== undefined && typeof sel.treeFilter !== 'string') {
-    warnings.push('selection.treeFilter 应为字符串，已按空串处理。');
+    warnings.push(ht('selection.treeFilter 应为字符串，已按空串处理。'));
   }
   if (sel.include !== undefined && !Array.isArray(sel.include)) {
-    warnings.push('selection.include 应为字符串数组。');
+    warnings.push(ht('selection.include 应为字符串数组。'));
   }
   if (sel.exclude !== undefined && !Array.isArray(sel.exclude)) {
-    warnings.push('selection.exclude 应为字符串数组。');
+    warnings.push(ht('selection.exclude 应为字符串数组。'));
   }
 
   const set: ExpressionSetV3 = {
@@ -173,8 +174,8 @@ export function writeExpressionSet(set: ExpressionSetV3): Uint8Array {
 export async function importExpressionSet(): Promise<NormalizedSet | undefined> {
   const picked = await vscode.window.showOpenDialog({
     canSelectMany: false,
-    filters: { '表达式集': ['json'] },
-    openLabel: '导入表达式集',
+    filters: { [ht('表达式集')]: ['json'] },
+    openLabel: ht('导入表达式集'),
   });
   const uri = picked?.[0];
   if (!uri) return undefined;
@@ -183,7 +184,7 @@ export async function importExpressionSet(): Promise<NormalizedSet | undefined> 
   const result = readExpressionSet(text);
   if (result.upgraded) {
     await vscode.workspace.fs.writeFile(uri, writeExpressionSet(result.set));
-    result.warnings.push('已把旧版表达式集升级为 v3 并写回原文件。');
+    result.warnings.push(ht('已把旧版表达式集升级为 v3 并写回原文件。'));
   }
   return result;
 }
@@ -199,8 +200,8 @@ export async function exportExpressionSet(data: unknown): Promise<NormalizedSet 
     defaultUri: setDir
       ? vscode.Uri.joinPath(setDir, 'expressions.json')
       : undefined,
-    filters: { '表达式集': ['json'] },
-    saveLabel: '导出表达式集到 .batchedit/',
+    filters: { [ht('表达式集')]: ['json'] },
+    saveLabel: ht('导出表达式集到 .batchedit/'),
   });
   if (!target) return undefined;
   await vscode.workspace.fs.writeFile(target, writeExpressionSet(normalized.set));

@@ -28,6 +28,10 @@ import {
 } from '../core/util';
 
 import {
+  t as tr,
+} from '../core/i18n';
+
+import {
   applyPolicyToActive,
   renderInstructions,
 } from '../views/instructions';
@@ -96,7 +100,7 @@ export function toggleReviewCurrent() {
   const f = S.flat.find(function (x) { return x.uri === it.uri || x.path === it.path; });
   const checked = f ? !!f.checked : false;
   post({ type: 'select', uri: it.uri, checked: !checked });
-  announce(checked ? '已取消选择当前项' : '已选择当前项');
+  announce(checked ? tr('已取消选择当前项') : tr('已选择当前项'));
 }
 
 export function showConfirm(title, body, cb) {
@@ -112,12 +116,12 @@ export function hideConfirm() { el('confirm-modal').hidden = true; rt.confirmCal
 export function requestApply() {
   flushPending(); // 先把未落定的编辑交给宿主，再取当前范围/补丁
   const uris = selectedUris();
-  if (!uris.length) { toast('请先选择文件范围'); return; }
+  if (!uris.length) { toast(tr('请先选择文件范围')); return; }
   const n = S.counts.changes || 0;
   // 0.1.4 反馈：应用不再弹「逐条列明细」确认框——文件多时根本核对不过来。
   // 点击即提交并保存：diff 明细已在第 ③ 步预览里可见，应用后可一键回退整体还原。
   post({ type: 'apply', uris: uris });
-  toast('正在应用 ' + n + ' 处变更（' + uris.length + ' 个文件）…');
+  toast(tr('正在应用 {n} 处变更（{f} 个文件）…', { n: n, f: uris.length }));
 }
 
 export function buildExpressionSet() {
@@ -141,8 +145,8 @@ export function openDirMenu(anchor, path) {
   const m = document.createElement('div');
   m.className = 'dir-menu'; m.id = 'dir-menu'; m.setAttribute('role', 'menu');
   m.innerHTML =
-    '<button type="button" role="menuitem" data-action="dir-op" data-op="selectDirHits" data-dir="' + esc(path) + '">' + ic('check-all') + ' 仅勾选本目录命中项</button>' +
-    '<button type="button" role="menuitem" data-action="dir-op" data-op="deselectDirHits" data-dir="' + esc(path) + '">' + ic('circle-slash') + ' 取消本目录命中项</button>';
+    '<button type="button" role="menuitem" data-action="dir-op" data-op="selectDirHits" data-dir="' + esc(path) + '">' + ic('check-all') + ' ' + tr('仅勾选本目录命中项') + '</button>' +
+    '<button type="button" role="menuitem" data-action="dir-op" data-op="deselectDirHits" data-dir="' + esc(path) + '">' + ic('circle-slash') + ' ' + tr('取消本目录命中项') + '</button>';
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.min(r.left, Math.max(0, window.innerWidth - 190)) + 'px';

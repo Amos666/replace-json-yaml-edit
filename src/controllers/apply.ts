@@ -2,6 +2,7 @@
 
 import * as vscode from 'vscode';
 import { applyPatches, detectConflicts } from '../core/index.ts';
+import { ht } from '../shared/i18n.ts';
 import { readText } from './scan.ts';
 import type { HostConfig, HostState, SkipItem } from './types.ts';
 
@@ -41,7 +42,7 @@ export async function applyChanges(
     if (!rec || rec.patches.length === 0) continue;
     // 防御性二次裁决：带冲突的文件绝不部分应用
     if (detectConflicts(rec.patches).length > 0) {
-      hashSkips.push({ uri: uriStr, reason: '补丁区间重叠冲突，整文件跳过' });
+      hashSkips.push({ uri: uriStr, reason: ht('补丁区间重叠冲突，整文件跳过') });
       continue;
     }
 
@@ -51,7 +52,7 @@ export async function applyChanges(
       continue;
     }
     if (reread.hash !== rec.hash) {
-      hashSkips.push({ uri: uriStr, reason: '文件内容在扫描后发生变化，已跳过' });
+      hashSkips.push({ uri: uriStr, reason: ht('文件内容在扫描后发生变化，已跳过') });
       continue;
     }
 

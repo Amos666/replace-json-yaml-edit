@@ -13,9 +13,10 @@ import { realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import {
   applyPatches, candidateExtensions, effectiveFiles, extOf, isSelected,
-  matchScope, matchTreeFilter, planFile,
+  matchScope, matchTreeFilter, pathToString, planFile,
 } from '../core/index.ts';
-import type { TreeFilter } from '../core/types.ts';
+import type { MinimalPatch, TreeFilter } from '../core/types.ts';
+import { ht } from '../shared/i18n.ts';
 import type { DiffLine, FileDiff, FlatItem, TreeNode } from '../shared/protocol.ts';
 import { buildEquivalentGlob, searchIncludeGlob } from './state.ts';
 import type { FileEntry, FileRecord, HostConfig, HostState, SkipItem, TextCacheEntry } from './types.ts';
@@ -143,10 +144,10 @@ export async function readText(
   const uri = vscode.Uri.parse(uriStr);
   const scoped = isUnderRoot(uri.fsPath, scopeRoot);
   const folder = scoped ? undefined : vscode.workspace.getWorkspaceFolder(uri);
-  if (!scoped && !folder) return { text: '', hash: '', skip: '工作区外文件已忽略' };
+  if (!scoped && !folder) return { text: '', hash: '', skip: ht('工作区外文件已忽略') };
   const rootFsPath = scoped ? scopeRoot! : folder!.uri.fsPath;
   if (!(await insideRoot(uri, rootFsPath))) {
-    return { text: '', hash: '', skip: '符号链接指向扫描根之外，已跳过' };
+    return { text: '', hash: '', skip: ht('符号链接指向扫描根之外，已跳过') };
   }
   const maxBytes = Math.max(1, cfg.maxFileSizeMB) * 1024 * 1024;
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uriStr);
@@ -160,7 +161,7 @@ export async function readText(
     try {
       const st = await vscode.workspace.fs.stat(uri);
       if (st.size > maxBytes) {
-        return { text: '', hash: '', skip: '文件超过大小上限，已跳过' };
+        return { text: '', hash: '', skip: ht('文件超过大小上限，已跳过') };
       }
     } catch {
       // stat 失败不跳过，交给 readFile 的错误处理
@@ -169,18 +170,18 @@ export async function readText(
     try {
       bytes = await vscode.workspace.fs.readFile(uri);
     } catch (e) {
-      return { text: '', hash: '', skip: `读取失败：${(e as Error).message}` };
+      return { text: '', hash: '', skip: ht('读取失败：{msg}', { msg: (e as Error).message }) };
     }
     byteLen = bytes.length;
-    if (byteLen > maxBytes) return { text: '', hash: '', skip: '文件超过大小上限，已跳过' };
+    if (byteLen > maxBytes) return { text: '', hash: '', skip: ht('文件超过大小上限，已跳过') };
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch {
-      return { text: '', hash: '', skip: '非 UTF-8 文本已忽略' };
+      return { text: '', hash: '', skip: ht('非 UTF-8 文本已忽略') };
     }
   }
-  if (byteLen > maxBytes) return { text: '', hash: '', skip: '文件超过大小上限，已跳过' };
-  if (text.slice(0, 8192).includes('\u0000')) return { text: '', hash: '', skip: '二进制文件已忽略' };
+  if (byteLen > maxBytes) return { text: '', hash: '', skip: ht('文件超过大小上限，已跳过') };
+  if (text.slice(0, 8192).includes('\u0000')) return { text: '', hash: '', skip: ht('二进制文件已忽略') };
   return { text, hash: hashText(text) };
 }
 
@@ -298,9 +299,12 @@ export function buildTree(state: HostState): TreeNode[] {
     // reason 供 UI「灰显/跳过说明」分组（§8.2）：解析失败独立分组、仅结构化跳过标注。
     let reason: string | undefined;
     if (!f.applicable) {
-      reason = `当前指令不适用此类型（.${f.ext || '无扩展名'}）`;
+      reason = ht('当前指令不适用此类型（.{ext}）', { ext: f.ext || ht('无扩展名') });
     } else if (rec?.parseErrors.length) {
-      reason = `${rec.changeCount > 0 ? '仅结构化跳过' : '解析失败'}：${rec.parseErrors.join('；')}`;
+      reason = ht('{what}：{errs}', {
+        what: rec.changeCount > 0 ? ht('仅结构化跳过') : ht('解析失败'),
+        errs: rec.parseErrors.join('；'),
+      });
     } else if (rec?.skippedReason) {
       reason = rec.skippedReason;
     }
@@ -345,6 +349,23 @@ export function buildTree(state: HostState): TreeNode[] {
   return root.node.children!;
 }
 
+/**
+ * 侧栏显示优化：目录下只有一个子目录（无文件兄弟）时，把目录链合并为一行
+ * （如 aaa/bbbb），不再逐级展开树桩目录。path 取末级真实目录路径，
+ * 勾选 / 设为根目录 / 复制路径等交互不受影响。
+ */
+export function mergeSingleDirChains(nodes: TreeNode[]): TreeNode[] {
+  return nodes.map((n) => {
+    if (n.kind !== 'dir') return n;
+    let leaf = n;
+    while (leaf.children?.length === 1 && leaf.children[0].kind === 'dir') {
+      leaf = leaf.children[0];
+    }
+    if (leaf === n) return n;
+    return { ...leaf, name: `${n.name}/${leaf.name}` };
+  });
+}
+
 /** 行级 diff（公共前缀/后缀法，局部补丁足够且 O(n)）。 */
 export function diffLines(before: string[], after: string[]): DiffLine[] {
   let start = 0;
@@ -369,9 +390,52 @@ export function makeFileDiff(rec: FileRecord, text: string): FileDiff {
   const before = text.split('\n');
   const after = applyPatches(text, rec.patches).split('\n');
   return {
-    uri: rec.uri, path: rec.relPath, lines: diffLines(before, after),
+    uri: rec.uri, path: rec.relPath,
+    lines: annotateDiffLines(diffLines(before, after), text, rec.patches),
     ...(rec.parseErrors.length || rec.conflictIds.length ? { failed: true } : {}),
   };
+}
+
+/**
+ * 把结构化补丁映射到 diff 行：命中行的 path（$.a.b）与写入的新值，
+ * 供预览悬停提示与双击复制 key 路径。文本补丁没有节点路径，不标注。
+ */
+function annotateDiffLines(lines: DiffLine[], text: string, patches: MinimalPatch[]): DiffLine[] {
+  const segPatches = patches.filter((p) => p.match.segs?.length);
+  if (!segPatches.length) return lines;
+  const removeAt = new Map<number, { path: string; value?: string }>();
+  const addAt = new Map<number, { path: string; value?: string }>();
+  const byStart = [...segPatches].sort((a, b) => a.start - b.start);
+  let delta = 0; // 之前的补丁造成的行数偏移
+  for (const p of byStart) {
+    const beforeLine = text.slice(0, p.start).split('\n').length;
+    const afterLine = beforeLine + delta;
+    const oldLines = p.end > p.start ? text.slice(p.start, p.end).split('\n').length : 0;
+    const newLines = p.newText ? p.newText.split('\n').length : 0;
+    const path = pathToString(p.match.segs!);
+    // 值取序列化片段去掉首尾空白/换行（YAML 块值会带缩进与换行）
+    const value = p.newText.trim();
+    for (let i = 0; i < Math.max(oldLines, 1); i += 1) {
+      const no = beforeLine + i;
+      if (!removeAt.has(no)) removeAt.set(no, { path, value });
+    }
+    if (newLines) {
+      for (let i = 0; i < newLines; i += 1) {
+        const no = afterLine + i;
+        if (!addAt.has(no)) addAt.set(no, { path, value });
+      }
+    }
+    delta += newLines - oldLines;
+  }
+  return lines.map((l) => {
+    if (l.kind === 'remove' && l.oldNo != null && removeAt.has(l.oldNo)) {
+      return { ...l, ...removeAt.get(l.oldNo)! };
+    }
+    if (l.kind === 'add' && l.newNo != null && addAt.has(l.newNo)) {
+      return { ...l, ...addAt.get(l.newNo)! };
+    }
+    return l;
+  });
 }
 
 /** 轻量：仅筛选条件变化 → 重算命中高亮并重建树/扁平，不重新读盘、不重新 findFiles。 */
@@ -449,7 +513,7 @@ export async function runScan(
       parseErrors: [],
       conflictIds: [],
       scanned: false,
-      ...(applicable ? {} : { reason: `当前指令不适用此类型（.${entry.ext || '无扩展名'}）` }),
+      ...(applicable ? {} : { reason: ht('当前指令不适用此类型（.{ext}）', { ext: entry.ext || ht('无扩展名') }) }),
     };
 
     if (checked && applicable && applicableFor.length > 0) {
@@ -477,7 +541,7 @@ export async function runScan(
       for (const p of plan.patches) if (p.match.risky) warnings += 1;
 
       // planFile 对重叠补丁已整文件标红（清空 patches 并写入冲突消息），不部分应用。
-      const conflict = rec.parseErrors.some((m) => m.includes('补丁区间重叠冲突'));
+      const conflict = rec.parseErrors.some((m) => m.includes(ht('补丁区间重叠冲突')));
       if (conflict) {
         conflictFiles += 1;
         rec.conflictIds = applicableFor.map((i) => i.id);
@@ -486,7 +550,7 @@ export async function runScan(
         parseErrors += 1;
         if (rec.changeCount === 0) {
           // 结构化解析失败且文本指令未产出 → 整文件跳过进报告
-          skipped.push({ uri: entry.uri, reason: `解析失败：${rec.parseErrors.join('；')}` });
+          skipped.push({ uri: entry.uri, reason: ht('解析失败：{errs}', { errs: rec.parseErrors.join('；') }) });
         }
       }
       changes += rec.changeCount;

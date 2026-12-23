@@ -1413,6 +1413,206 @@ test('0.2.14 结果预览：无改动显原文，命中指令后显对比', asyn
   dom.window.close();
 });
 
+/* ── 0.2.18 侧栏过滤框「全选过滤项」：勾选当前过滤命中的全部文件 ── */
+test('0.2.18 sidebarSelectFiltered 勾选当前过滤命中的全部文件', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+  await controller.sidebarRefresh();
+
+  controller.sidebarSetFilter('bbb');
+  await controller.sidebarRefresh();
+  controller.sidebarSelectFiltered();
+  await wait(500); // onSelectFolder 同步写 selection，recompute 异步刷新树勾选态
+
+  const filesOf = (nodes: TreeNode[]): TreeNode[] => {
+    const out: TreeNode[] = [];
+    const walk = (list: TreeNode[]): void => {
+      for (const n of list) {
+        if (n.kind === 'file') out.push(n);
+        walk(n.children ?? []);
+      }
+    };
+    walk(nodes);
+    return out;
+  };
+  const checked = filesOf(controller.getSidebarNodes())
+    .filter((n) => n.checked === true).map((n) => n.path);
+  assert.deepEqual(checked, ['aaa/bbbb/xs1.yml', 'aaa/bbbb/xs2.yml'], '过滤 bbb 后全选应只勾选 aaa/bbbb 下文件');
+
+  // 清除过滤后可见其余文件仍未勾选
+  controller.sidebarSetFilter('');
+  await controller.sidebarRefresh();
+  const allChecked = filesOf(controller.getSidebarNodes())
+    .filter((n) => n.checked === true).map((n) => n.path);
+  assert.ok(!allChecked.some((p) => p.startsWith('config/')), 'config 下文件不应被误勾选');
+});
+
+/* ── 0.2.18 树状目录单子目录链合并显示（aaa/bbbb 不再逐级展开树桩） ── */
+test('0.2.18 mergeSingleDirChains：单子目录链合并连接显示', async () => {
+  const { mergeSingleDirChains } = await import('../../src/controllers/scan.ts');
+  const file = (p: string): TreeNode => ({
+    path: p, name: p.split('/').pop()!, kind: 'file', checked: false,
+    applicable: true, changeCount: 0, ext: '.yml',
+  });
+  const tree: TreeNode[] = [
+    {
+      path: 'aaa', name: 'aaa', kind: 'dir', checked: false, applicable: true, changeCount: 0, ext: '',
+      children: [{
+        path: 'aaa/bbbb', name: 'bbbb', kind: 'dir', checked: false, applicable: true, changeCount: 0, ext: '',
+        children: [file('aaa/bbbb/xs1.yml'), file('aaa/bbbb/xs2.yml')],
+      }],
+    },
+    {
+      path: 'config', name: 'config', kind: 'dir', checked: false, applicable: true, changeCount: 0, ext: '',
+      children: [file('config/app.json'), file('config/app.yaml')],
+    },
+    file('README.md'),
+  ];
+  const merged = mergeSingleDirChains(tree);
+  assert.equal(merged.length, 3, '顶层节点数不变');
+  const aaa = merged[0]!;
+  assert.equal(aaa.name, 'aaa/bbbb', '单子目录链合并为连接名');
+  assert.equal(aaa.path, 'aaa/bbbb', '合并节点保留叶子真实 path（勾选/复制路径不受影响）');
+  assert.equal(aaa.children?.length, 2, '合并后 children 为叶子目录下的文件');
+  assert.equal(merged[1]!.name, 'config', '多个子文件的目录不合并');
+  assert.equal(merged[2]!.kind, 'file', '文件行不动');
+});
+
+/* ── 0.2.18 diff 行标注：结构化补丁行带节点路径与新值（悬停提示/复制用） ── */
+test('0.2.18 makeFileDiff：结构化补丁行标注节点路径与新值', async () => {
+  const { makeFileDiff } = await import('../../src/controllers/scan.ts');
+
+  const rec = (patches: import('../../src/core/types.ts').MinimalPatch[]): import('../../src/controllers/types.ts').FileRecord => ({
+    uri: 'file:///a.yml', relPath: 'a.yml', name: 'a.yml', ext: 'yml',
+    applicable: true, instructionCount: 1, changeCount: patches.length, checked: true,
+    hitRanges: [], hash: 'h', patches, parseErrors: [], conflictIds: [], scanned: true,
+  });
+
+  // 单补丁：替换 '  timeout: 30'（offset 23..36）→ '  timeout: 45'
+  const text = 'name: gateway\nservice:\n  timeout: 30\n  retries: 2\n';
+  const diff = makeFileDiff(rec([{
+    match: {
+      instructionId: 'i1', engine: 'structured', segs: ['service', 'timeout'],
+      range: { start: 23, end: 36 }, oldValue: '30', line: 3,
+    },
+    start: 23, end: 36, newText: '  timeout: 45',
+  }]), text);
+  const rem = diff.lines.find((l) => l.kind === 'remove');
+  const add = diff.lines.find((l) => l.kind === 'add');
+  assert.ok(rem && add, '应有删除/新增行');
+  assert.equal(rem!.path, '$.service.timeout', '删除行应标注节点路径');
+  assert.equal(rem!.value, 'timeout: 45', '删除行应标注新值');
+  assert.equal(add!.path, '$.service.timeout', '新增行应标注节点路径');
+  assert.ok(!diff.lines.some((l) => l.kind === 'context' && l.path), '上下文行不应标注路径');
+
+  // 多补丁跨行插入：后续补丁的行号映射需计入前面的行数差（delta）
+  const text2 = 'a: 1\nb: 2\nc: 3\n';
+  const diff2 = makeFileDiff(rec([
+    {
+      match: { instructionId: 'i1', engine: 'structured', segs: ['a'], range: { start: 0, end: 4 }, oldValue: '1', line: 1 },
+      start: 0, end: 4, newText: 'a: 1\nx: 9',
+    },
+    {
+      match: { instructionId: 'i2', engine: 'structured', segs: ['c'], range: { start: 10, end: 14 }, oldValue: '3', line: 3 },
+      start: 10, end: 14, newText: 'c: 4',
+    },
+  ]), text2);
+  const addC = diff2.lines.find((l) => l.kind === 'add' && l.text === 'c: 4');
+  assert.ok(addC, '应渲染出 c: 4 新增行');
+  assert.equal(addC!.path, '$.c', 'delta 偏移后 c 补丁的新增行应正确标注 $.c');
+  const remC = diff2.lines.find((l) => l.kind === 'remove' && l.text === 'c: 3');
+  assert.equal(remC!.path, '$.c', 'c 补丁的删除行应正确标注 $.c');
+
+  // 文本引擎补丁（无 segs）不标注路径
+  const diff3 = makeFileDiff(rec([{
+    match: { instructionId: 't1', engine: 'text', range: { start: 0, end: 4 }, oldValue: 'a: 1', line: 1 },
+    start: 0, end: 4, newText: 'a: 2',
+  }]), text2);
+  assert.ok(!diff3.lines.some((l) => l.path), '文本补丁行不应有节点路径');
+});
+
+/* ── 0.2.18 结果预览默认左右对比：配对行、悬停路径提示、双击复制 key 路径 ── */
+test('0.2.18 结果预览默认左右对比 + 悬停提示 + 双击复制路径', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent; MouseEvent: typeof MouseEvent;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+    acquireVsCodeApi?: unknown;
+  };
+  const posted: Array<Record<string, unknown>> = [];
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: Record<string, unknown>) => { posted.push(m); },
+    getState: () => null, setState: () => {},
+  });
+  const panelJs = await bundleWebview();
+  w.eval(panelJs);
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  msg('init', {
+    title: 't', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [],
+    flat: [{ uri: 'file:///a.yml', path: 'a.yml', ext: 'yml', checked: true, changeCount: 2, instructionCount: 1, applicable: true, name: 'a.yml', hitRanges: [], parseErrors: [], conflictIds: [], scanned: true }],
+    counts: { changes: 2, files: 1, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 1, total: 1 },
+    phase: 'results',
+  });
+  msg('preview', { diffs: [{
+    uri: 'file:///a.yml', path: 'a.yml', failed: false,
+    lines: [
+      { kind: 'ctx', oldNo: 1, newNo: 1, text: 'service:' },
+      { kind: 'remove', oldNo: 2, newNo: null, text: '  timeout: 30', path: '$.service.timeout', value: 'timeout: 45' },
+      { kind: 'add', oldNo: null, newNo: 2, text: '  timeout: 45', path: '$.service.timeout', value: 'timeout: 45' },
+      { kind: 'add', oldNo: null, newNo: 3, text: '  extra: 1' },
+    ],
+  }] });
+
+  // 默认左右对比：remove+add 配对成一行，孤新增行左侧补空格子
+  const rows = [...w.document.querySelectorAll('.sbs-row')];
+  assert.ok(rows.length >= 3, `应渲染左右对比行，实际 ${rows.length}`);
+  const pair = rows.find((r) => r.querySelector('.diff-line.del'))!;
+  assert.ok(pair, 'remove+add 应配对成一行');
+  assert.ok(pair.querySelector('.diff-line.sbs-left.del'), '配对行左侧为删除行');
+  assert.ok(pair.querySelector('.diff-line.sbs-right.add'), '配对行右侧为新增行');
+  const lone = rows.find((r) => r.querySelector('.sbs-empty'));
+  assert.ok(lone && lone.querySelector('.sbs-right.add'), '单侧缺行应补 sbs-empty 格子');
+
+  // 结构化命中行：data-path + 悬停 title（路径 → 新值）+ 行尾复制按钮
+  const hit = w.document.querySelector('.diff-line.has-path') as HTMLElement | null;
+  assert.ok(hit, '结构化命中的行应有 has-path 标注');
+  assert.equal(hit!.getAttribute('data-path'), '$.service.timeout');
+  assert.match(hit!.getAttribute('title') || '', /\$\.service\.timeout/, '悬停 title 应含节点路径');
+  assert.match(hit!.getAttribute('title') || '', /timeout: 45/, '悬停 title 应含修改值');
+  const copyBtn = hit!.querySelector('.line-copy[data-action="copy-node-path"]');
+  assert.ok(copyBtn, '行尾应有复制路径按钮');
+
+  // 双击命中行 → 复制 key 路径（jsdom 无 clipboard → 走宿主 copyToClipboard 通道）
+  const span = hit!.querySelector('.text') as HTMLElement;
+  span.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+  const copyMsg = posted.find((m) => m.type === 'copyToClipboard') as { text?: string } | undefined;
+  assert.ok(copyMsg, '双击应触发复制');
+  assert.equal(copyMsg!.text, '$.service.timeout', '应复制节点 key 路径');
+
+  // 视图切换：默认 split 高亮；点文本视图 → 纯文本渲染
+  const splitBtn = w.document.querySelector('[data-action="diff-mode"][data-view="split"]');
+  assert.ok(splitBtn && splitBtn.classList.contains('on'), '默认左右对比按钮高亮');
+  (w.document.querySelector('[data-action="diff-mode"][data-view="text"]') as HTMLElement).click();
+  assert.ok(w.document.querySelector('.diff-textmode'), '文本视图应渲染纯文本 diff');
+  dom.window.close();
+});
+
 /* ── 0.2.11 侧栏改为按原型 HTML 渲染的 WebviewView（防止退回只改标题/注脚的假对齐） ── */
 test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', async () => {
   const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'src', 'controllers', 'sidebarView.ts'), 'utf8');
@@ -1424,7 +1624,7 @@ test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', 
 
   // 侧栏 HTML 必须包含原型 root-bar / 行内过滤框 / 树 / 注脚 的真实结构
   for (const marker of [
-    'class="root-bar"', 'id="filter-input"',
+    'class="root-bar"', 'id="filter-input"', 'id="filter-select-all"',
     'class="side-scope"', 'id="side-tree"', 'class="side-note"',
     'class="tree-row', 'class="badge"', 'class="chg',
   ]) {
@@ -1434,7 +1634,7 @@ test('0.2.11 侧栏 WebviewView 按原型 HTML 渲染，而非原生 TreeView', 
   // 侧栏交互必须委托既有 controller API（勾选/过滤/根目录/打开文件）
   for (const api of [
     'sidebarSelect(', 'sidebarSelectFolder(', 'sidebarSetFilter(',
-    'sidebarChooseRoot(', 'sidebarFocusFile(',
+    'sidebarSelectFiltered(', 'sidebarChooseRoot(', 'sidebarFocusFile(',
   ]) {
     assert.ok(sidebarSrc.includes(api), '侧栏未复用 controller API：' + api);
   }
@@ -1786,4 +1986,89 @@ test('0.2.16 原生贡献点：命令图标用 codicon，主题/字体变化联�
   assert.ok(extSrc.includes("onDidChangeConfiguration"), '应监听配置变化');
   assert.ok(extSrc.includes("affectsConfiguration('workbench.colorTheme')"), '应监听 workbench.colorTheme');
   assert.ok(extSrc.includes("affectsConfiguration('editor.fontFamily')"), '应监听字体设置');
+});
+
+/* ── 0.2.18 中英文自适应 + 手动切换语言 ───────────────────── */
+
+test('0.2.18 en 偏好：init 下发 language=en，Webview 整体切到英文', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot),
+    extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => 'en', update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'),
+    extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8')
+    .replace(/\{\{[A-Z_]+\}\}/g, '');
+  const ui = await createUi(html, (m) => stub.uiToHost(m));
+  stub.stubState.uiDeliver = (m) => {
+    const w = ui.win as unknown as { MessageEvent: typeof MessageEvent; dispatchEvent: (e: Event) => void; };
+    w.dispatchEvent(new w.MessageEvent('message', { data: m }));
+  };
+  ui.boot();
+  await until(() => stub.stubState.hostMessages.some((m) => m.type === 'init'), '宿主下发 init');
+  await until(
+    () => ui.q('[data-action="import"] .btn-label')?.textContent === 'Import',
+    '工具栏按钮已翻译为英文',
+  );
+  assert.equal(ui.q('#plug-title')?.textContent, 'Batch Replace for JSON & YAML', '标题块取宿主下发 DISPLAY_NAME');
+  assert.equal(ui.q('#h-instructions [data-i18n]')?.textContent, 'Command that writes the changes', '区块标题应翻译');
+  assert.equal(ui.q('#tab-structured')?.textContent, 'Structured edit', '模式标签应翻译');
+  const init = stub.stubState.hostMessages.find((m) => m.type === 'init') as
+    | { payload?: { language?: string; locale?: string } }
+    | undefined;
+  assert.equal(init?.payload?.language, 'en', 'init payload 应携带 language=en');
+  assert.equal(init?.payload?.locale, 'en', 'init payload 应携带 locale=en');
+});
+
+test('0.2.18 setLocale：设置浮层切换 English → 持久化 + 重发 init + 界面即时切英文', async (t) => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const saved: Array<unknown> = [];
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot),
+    extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async (_k: string, v: unknown) => { saved.push(v); } },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'),
+    extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8')
+    .replace(/\{\{[A-Z_]+\}\}/g, '');
+  const ui = await createUi(html, (m) => stub.uiToHost(m));
+  stub.stubState.uiDeliver = (m) => {
+    const w = ui.win as unknown as { MessageEvent: typeof MessageEvent; dispatchEvent: (e: Event) => void; };
+    w.dispatchEvent(new w.MessageEvent('message', { data: m }));
+  };
+  ui.boot();
+  await until(() => stub.stubState.hostMessages.some((m) => m.type === 'init'), '宿主下发 init');
+  assert.equal(ui.q('[data-action="import"] .btn-label')?.textContent, '导入', '默认中文');
+
+  // 打开设置浮层 → 点击 English 按钮
+  ui.click('[data-action="settings"]');
+  await until(() => !!ui.q('#settings-modal:not([hidden]) .lang-btn'), '设置浮层含语言按钮');
+  ui.click('[data-action="set-locale"][data-locale="en"]');
+  await until(() => ui.q('[data-action="import"] .btn-label')?.textContent === 'Import', '切换后界面变英文');
+  await until(
+    () => saved.includes('en'),
+    'globalState.update 应持久化 en',
+  );
+  const inits = stub.stubState.hostMessages.filter((m) => m.type === 'init') as
+    Array<{ payload?: { language?: string; locale?: string } }>;
+  assert.equal(inits.length >= 2, true, '切换后应重发 init');
+  assert.equal(inits[inits.length - 1]?.payload?.language, 'en', '重发的 init 应携带 language=en');
+  // 切回中文
+  ui.click('[data-action="set-locale"][data-locale="zh"]');
+  await until(() => ui.q('[data-action="import"] .btn-label')?.textContent === '导入', '切回中文即时生效');
 });

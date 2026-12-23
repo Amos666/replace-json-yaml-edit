@@ -11,6 +11,7 @@
   var rootEl = $('root-name');
   var verEl = $('side-ver');
   var filterEl = $('filter-input');
+  var selAllEl = $('filter-select-all');
   var ctx = $('ctx');
   var dd = $('root-dd'), qEl = $('root-q'), listEl = $('root-list');
   var nodes = [], byPath = {}, collapsed = {}, currentPath = null, ctxPath = null, filterTimer = null;
@@ -21,6 +22,55 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   }
+  /* 0.2.18：侧栏自适应语言（宿主 render 消息下发 lang），静态文案同样走 data-i18n 属性扫描。 */
+  var L = 'zh';
+  var EN = {
+    '选择根目录': 'Select root folder',
+    '更换根目录': 'Change root folder',
+    '输入文件夹名称或路径…': 'Type a folder name or path…',
+    '搜索根目录': 'Search root folders',
+    '↑↓ 选择': '↑↓ Navigate',
+    '↵ 设为根目录': '↵ Set as root',
+    'esc 取消': 'esc Cancel',
+    '路径 / 扩展名 / 关键词，! 排除': 'Path / extension / keyword, ! excludes',
+    '过滤文件': 'Filter files',
+    '全选过滤命中的文件': 'Select all filtered files',
+    '清除过滤': 'Clear filter',
+    '文件范围': 'File scope',
+    '文件夹勾选包含子目录 · 筛选不会移除已选文件。行尾「N 处」为预览命中数': 'Checking a folder includes subfolders · filtering never removes selected files. The "N" badge is the preview hit count',
+    '设为根目录': 'Set as root folder',
+    '仅选中此文件夹': 'Select only this folder',
+    '取消选择此文件夹': 'Deselect this folder',
+    '复制相对路径': 'Copy relative path',
+    '刷新文件树': 'Refresh file tree',
+    '清空全部勾选': 'Clear all checks',
+    '更多操作': 'More actions',
+    '失败': 'Failed',
+    ' 处': ' hits',
+    '工作区根目录': 'Workspace root',
+    '刚刚': 'Just now',
+    ' 分钟前': ' min ago',
+    ' 小时前': ' h ago',
+    '昨天': 'Yesterday',
+    ' 天前': ' d ago',
+    '工作区': 'Workspace',
+    '最近使用': 'Recent',
+    '操作': 'Actions',
+    '选择其他文件夹…': 'Choose another folder…',
+    '打开系统文件夹选择器': 'Open the system folder picker',
+    '新建文件夹…': 'New folder…',
+    '在根目录下新建': 'Create under the root folder',
+    '按输入的路径扫描': 'Scan the typed path',
+    '无匹配目录': 'No matching folders'
+  };
+  function tr(s) { if (L !== 'en') return s; var v = EN[s]; return v === undefined ? s : v; }
+  function translateStatic() {
+    document.querySelectorAll('[data-i18n]').forEach(function (n) { n.textContent = tr(n.getAttribute('data-i18n')); });
+    document.querySelectorAll('[data-i18n-aria]').forEach(function (n) { n.setAttribute('aria-label', tr(n.getAttribute('data-i18n-aria'))); });
+    document.querySelectorAll('[data-i18n-title]').forEach(function (n) { n.setAttribute('title', tr(n.getAttribute('data-i18n-title'))); });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (n) { n.setAttribute('placeholder', tr(n.getAttribute('data-i18n-placeholder'))); });
+  }
+  translateStatic();
   function ico(id, cls) {
     return '<span class="codicon codicon-' + id + (cls ? ' ' + cls : '') + '" aria-hidden="true"></span>';
   }
@@ -60,11 +110,11 @@
       return '<div class="tree-row ' + d + '" data-path="' + p + '" data-kind="dir" role="treeitem" aria-expanded="' + (!collapsed[n.path]) + '">' +
         '<span class="twisty">' + ico(chev) + '</span>' + cb(folderState(n)) + ico('folder-opened', 'ico') +
         '<span class="nm">' + esc(n.name) + '</span>' + badge +
-        '<button type="button" class="row-menu" title="更多操作" aria-label="更多操作">' + ico('ellipsis') + '</button></div>';
+        '<button type="button" class="row-menu" title="' + tr('更多操作') + '" aria-label="' + tr('更多操作') + '">' + ico('ellipsis') + '</button></div>';
     }
     var chg = (n.reason && n.applicable)
-      ? '<span class="chg err">失败</span>'
-      : (n.changeCount > 0 ? '<span class="chg">' + n.changeCount + ' 处</span>' : '');
+      ? '<span class="chg err">' + tr('失败') + '</span>'
+      : (n.changeCount > 0 ? '<span class="chg">' + n.changeCount + tr(' 处') + '</span>' : '');
     var cur = currentPath === n.path ? ' cur' : '';
     var dis = n.applicable ? '' : ' disabled';
     return '<div class="tree-row is-file' + cur + dis + ' ' + d + '" data-path="' + p + '" data-kind="file" role="treeitem" aria-selected="' + (currentPath === n.path) + '">' +
@@ -82,19 +132,24 @@
     treeEl.innerHTML = html;
   }
   function scopeHtml(text) {
-    var m = /^(.*?)·\s*已选\s*(\d+)\/(\d+)\s*个文件$/.exec(text || '');
-    if (m) return esc(m[1].trim()) + ' · 已选 <b>' + m[2] + '</b>/<b>' + m[3] + '</b> 个文件';
+    var zh = /^(.*?)·\s*已选\s*(\d+)\/(\d+)\s*个文件$/.exec(text || '');
+    if (zh) return esc(zh[1].trim()) + ' · ' + tr('已选') + ' <b>' + zh[2] + '</b>/<b>' + zh[3] + '</b>' + tr(' 个文件');
+    var en = /^(.*?)·\s*Selected\s*(\d+)\/(\d+)\s*files$/.exec(text || '');
+    if (en) return esc(en[1].trim()) + ' · Selected <b>' + en[2] + '</b>/<b>' + en[3] + '</b> files';
+    var enHost = /^(.*?)·\s*(\d+)\/(\d+)\s*files selected$/.exec(text || '');
+    if (enHost) return esc(enHost[1].trim()) + ' · <b>' + enHost[2] + '</b>/<b>' + enHost[3] + '</b> files selected';
     return esc(text || '');
   }
 
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.type !== 'render') return;
+    if (d.lang === 'en' || d.lang === 'zh') { var changed = d.lang !== L; L = d.lang; if (changed) translateStatic(); }
     nodes = d.nodes || [];
     byPath = {};
     (function idx(list) { list.forEach(function (n) { byPath[n.path] = n; if (n.children) idx(n.children); }); })(nodes);
     roots = d.roots || { current: null, workspace: null, recents: [] };
-    rootEl.textContent = d.rootName || '工作区根目录';
+    rootEl.textContent = d.rootName || tr('工作区根目录');
     if (verEl) verEl.textContent = d.version ? ('v' + d.version) : '';
     scopeEl.innerHTML = scopeHtml(d.scopeText);
     if (document.activeElement !== filterEl && typeof d.filterText === 'string') filterEl.value = d.filterText;
@@ -106,13 +161,13 @@
   function relTime(ts) {
     if (!ts) return '';
     var m = Math.floor((Date.now() - ts) / 60000);
-    if (m < 1) return '刚刚';
-    if (m < 60) return m + ' 分钟前';
+    if (m < 1) return tr('刚刚');
+    if (m < 60) return m + tr(' 分钟前');
     var h = Math.floor(m / 60);
-    if (h < 24) return h + ' 小时前';
+    if (h < 24) return h + tr(' 小时前');
     var day = Math.floor(h / 24);
-    if (day === 1) return '昨天';
-    if (day < 30) return day + ' 天前';
+    if (day === 1) return tr('昨天');
+    if (day < 30) return day + tr(' 天前');
     return new Date(ts).toLocaleDateString();
   }
   function buildDdItems() {
@@ -122,12 +177,12 @@
       if (q && hay.indexOf(q) < 0) return;
       it.group = group; items.push(it);
     }
-    if (roots.current) push('工作区', { kind: 'root', path: roots.current.path, k: roots.current.label, d: roots.current.desc, kb: '↵' });
-    if (roots.workspace) push('工作区', { kind: 'root', path: roots.workspace.path, k: roots.workspace.label, d: roots.workspace.desc });
-    (roots.recents || []).forEach(function (r) { push('最近使用', { kind: 'root', path: r.path, k: r.label, d: relTime(r.ts) }); });
-    push('操作', { kind: 'pick', k: '选择其他文件夹…', d: '打开系统文件夹选择器' });
-    push('操作', { kind: 'new', k: '新建文件夹…', d: '在根目录下新建' });
-    if (raw && !items.length) items.push({ group: '操作', kind: 'root', path: raw, k: raw, d: '按输入的路径扫描' });
+    if (roots.current) push(tr('工作区'), { kind: 'root', path: roots.current.path, k: roots.current.label, d: roots.current.desc, kb: '↵' });
+    if (roots.workspace) push(tr('工作区'), { kind: 'root', path: roots.workspace.path, k: roots.workspace.label, d: roots.workspace.desc });
+    (roots.recents || []).forEach(function (r) { push(tr('最近使用'), { kind: 'root', path: r.path, k: r.label, d: relTime(r.ts) }); });
+    push(tr('操作'), { kind: 'pick', k: tr('选择其他文件夹…'), d: tr('打开系统文件夹选择器') });
+    push(tr('操作'), { kind: 'new', k: tr('新建文件夹…'), d: tr('在根目录下新建') });
+    if (raw && !items.length) items.push({ group: tr('操作'), kind: 'root', path: raw, k: raw, d: tr('按输入的路径扫描') });
     return items;
   }
   function renderDd() {
@@ -141,7 +196,7 @@
         '<span class="k">' + esc(it.k) + '</span>' +
         '<span class="d">' + esc(it.d) + '</span>' + (it.kb ? '<span class="kb">' + esc(it.kb) + '</span>' : '') + '</div>';
     });
-    if (!ddItems.length) html = '<div class="q-empty">无匹配目录</div>';
+    if (!ddItems.length) html = '<div class="q-empty">' + tr('无匹配目录') + '</div>';
     listEl.innerHTML = html;
     var on = listEl.querySelector('.q-item.on');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
@@ -223,10 +278,18 @@
 
   filterEl.addEventListener('input', function () {
     var v = filterEl.value;
+    if (selAllEl) selAllEl.disabled = !v.trim();
     clearTimeout(filterTimer);
     filterTimer = setTimeout(function () { post('filter', { raw: v }); }, 180);
   });
-  $('filter-clear').addEventListener('click', function () { filterEl.value = ''; post('clearFilter'); });
+  if (selAllEl) {
+    selAllEl.addEventListener('click', function () { post('selectAllFiltered'); });
+  }
+  $('filter-clear').addEventListener('click', function () {
+    filterEl.value = '';
+    if (selAllEl) selAllEl.disabled = true;
+    post('clearFilter');
+  });
 
   post('ready');
 })();

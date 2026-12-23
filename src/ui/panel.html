@@ -17,26 +17,26 @@
       <span class="codicon codicon-edit" aria-hidden="true"></span>
       <span class="tb-title-wrap"><span id="app-title">{{TITLE}}</span></span>
     </div>
-    <div class="tb-actions" role="toolbar" aria-label="面板操作">
-      <button type="button" class="btn btn-sec" data-action="import" aria-label="导入表达式集" title="导入表达式集">
-        <span class="codicon codicon-cloud-download" aria-hidden="true"></span><span class="btn-label">导入</span>
+    <div class="tb-actions" role="toolbar" aria-label="面板操作" data-i18n-aria="面板操作">
+      <button type="button" class="btn btn-sec" data-action="import" aria-label="导入表达式集" title="导入表达式集" data-i18n-aria="导入表达式集" data-i18n-title="导入表达式集">
+        <span class="codicon codicon-cloud-download" aria-hidden="true"></span><span class="btn-label" data-i18n="导入">导入</span>
       </button>
-      <button type="button" class="btn btn-sec" data-action="export" aria-label="导出表达式集" title="导出表达式集">
-        <span class="codicon codicon-cloud-upload" aria-hidden="true"></span><span class="btn-label">导出</span>
+      <button type="button" class="btn btn-sec" data-action="export" aria-label="导出表达式集" title="导出表达式集" data-i18n-aria="导出表达式集" data-i18n-title="导出表达式集">
+        <span class="codicon codicon-cloud-upload" aria-hidden="true"></span><span class="btn-label" data-i18n="导出">导出</span>
       </button>
-      <button type="button" class="btn btn-sec" data-action="history" aria-label="查看历史报告" title="查看历史报告">
-        <span class="codicon codicon-history" aria-hidden="true"></span><span class="btn-label">历史</span>
+      <button type="button" class="btn btn-sec" data-action="history" aria-label="查看历史报告" title="查看历史报告" data-i18n-aria="查看历史报告" data-i18n-title="查看历史报告">
+        <span class="codicon codicon-history" aria-hidden="true"></span><span class="btn-label" data-i18n="历史">历史</span>
       </button>
-      <button type="button" class="btn btn-sec" data-action="help" aria-label="帮助" title="帮助">
-        <span class="codicon codicon-question" aria-hidden="true"></span><span class="btn-label">帮助</span>
+      <button type="button" class="btn btn-sec" data-action="help" aria-label="帮助" title="帮助" data-i18n-aria="帮助" data-i18n-title="帮助">
+        <span class="codicon codicon-question" aria-hidden="true"></span><span class="btn-label" data-i18n="帮助">帮助</span>
       </button>
     </div>
   </header>
 
   <!-- ── Overview (always visible) ─────────────────────────── -->
-  <section class="overview" id="overview" aria-label="全局概览">
-    <div class="ov-summary" id="ov-summary" aria-label="范围摘要"></div>
-    <div class="ov-stats" id="ov-stats" role="group" aria-label="统计计数">
+  <section class="overview" id="overview" aria-label="全局概览" data-i18n-aria="全局概览">
+    <div class="ov-summary" id="ov-summary" aria-label="范围摘要" data-i18n-aria="范围摘要"></div>
+    <div class="ov-stats" id="ov-stats" role="group" aria-label="统计计数" data-i18n-aria="统计计数">
       <div class="skel-line skel-w64""></div>
       <div class="skel-line skel-w52""></div>
       <div class="skel-line skel-w52""></div>
@@ -49,7 +49,7 @@
   </section>
 
   <!-- ── 三步向导步骤条（0.1.2） ───────────────────────────── -->
-  <nav class="wizard" id="wizard" aria-label="操作步骤"></nav>
+  <nav class="wizard" id="wizard" aria-label="操作步骤" data-i18n-aria="操作步骤"></nav>
   <div class="wiz-hint" id="wiz-hint"></div>
 
   <!-- ── Global error strip ────────────────────────────────── -->
@@ -59,30 +59,30 @@
   <main class="content" id="content">
 
     <!-- 0.2.9 标题块（对齐原型 plug-head）：标题 + 副标题 + 根目录 + 设置 -->
-    <section class="plug-head" id="plug-head" aria-label="标题块">
+    <section class="plug-head" id="plug-head" aria-label="标题块" data-i18n-aria="标题块">
       <div class="plug-title">
         <span class="logo codicon codicon-edit" aria-hidden="true"></span>
         <div class="plug-title-text">
-          <div class="ph-title" id="plug-title">批量修改</div>
-          <div class="ph-sub" id="tb-subtitle" aria-label="范围摘要"></div>
+          <div class="ph-title" id="plug-title" data-i18n="批量修改">批量修改</div>
+          <div class="ph-sub" id="tb-subtitle" aria-label="范围摘要" data-i18n-aria="范围摘要"></div>
         </div>
       </div>
       <span class="spacer"></span>
-      <button type="button" class="btn btn-root" data-action="pick-directory" aria-label="选择根目录" title="更换扫描根目录">
-        <span class="codicon codicon-root-folder" aria-hidden="true"></span><span class="btn-label">根目录：<b id="tb-root-label">工作区</b></span>
+      <button type="button" class="btn btn-root" data-action="pick-directory" aria-label="选择根目录" title="更换扫描根目录" data-i18n-aria="选择根目录" data-i18n-title="更换扫描根目录">
+        <span class="codicon codicon-root-folder" aria-hidden="true"></span><span class="btn-label"><span data-i18n="根目录：">根目录：</span><b id="tb-root-label">工作区</b></span>
       </button>
-      <button type="button" class="btn btn-sec btn-icon" data-action="settings" aria-label="设置" title="设置">
+      <button type="button" class="btn btn-sec btn-icon" data-action="settings" aria-label="设置" title="设置" data-i18n-aria="设置" data-i18n-title="设置">
         <span class="codicon codicon-gear" aria-hidden="true"></span>
       </button>
     </section>
 
     <!-- 0.2.9 一级模式：结构化修改 / 文本替换（对齐原型 mode-tabs） -->
-    <nav class="mode-tabs" id="mode-tabs" aria-label="修改模式">
-      <div class="tabs tabs-underline" role="tablist" aria-label="修改模式" id="engine-tabs">
-        <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="structured" aria-selected="true" id="tab-structured">结构化修改</button>
-        <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="text" aria-selected="false" id="tab-text">文本替换</button>
+    <nav class="mode-tabs" id="mode-tabs" aria-label="修改模式" data-i18n-aria="修改模式">
+      <div class="tabs tabs-underline" role="tablist" aria-label="修改模式" id="engine-tabs" data-i18n-aria="修改模式">
+        <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="structured" aria-selected="true" id="tab-structured" data-i18n="结构化修改">结构化修改</button>
+        <button type="button" class="tab" role="tab" data-action="engine-tab" data-engine="text" aria-selected="false" id="tab-text" data-i18n="文本替换">文本替换</button>
       </div>
-      <span class="mt-hint">先选文件范围，再写表达式与结果预览</span>
+      <span class="mt-hint" data-i18n="先选文件范围，再写表达式与结果预览">先选文件范围，再写表达式与结果预览</span>
     </nav>
 
     <!-- 0.2.10：文件范围区已移除 —— 选择/过滤/勾选文件全部在左侧原生 TreeView 完成。
@@ -91,7 +91,7 @@
     <!-- 区块② 指令 -->
     <section class="section wizard-hidden" id="sec-instructions" aria-labelledby="h-instructions">
       <div class="sec-head">
-        <h2 class="sec-title" id="h-instructions"><span class="sec-step" aria-hidden="true">2</span><span class="codicon codicon-list-ordered" aria-hidden="true"></span>写修改的命令<span class="sec-sub">新增 / 修改 / 删除 要写入的值</span></h2>
+        <h2 class="sec-title" id="h-instructions"><span class="sec-step" aria-hidden="true">2</span><span class="codicon codicon-list-ordered" aria-hidden="true"></span><span data-i18n="写修改的命令">写修改的命令</span><span class="sec-sub" data-i18n="新增 / 修改 / 删除 要写入的值">新增 / 修改 / 删除 要写入的值</span></h2>
       </div>
       <div class="sec-body" id="ins-body" aria-disabled="false">
         <div class="state-skeleton" aria-hidden="true">
@@ -100,13 +100,13 @@
           <div class="skel-line skel-p90"></div>
         </div>
       </div>
-      <div class="step-footer" id="ins-footer" role="group" aria-label="第②步落点"></div>
+      <div class="step-footer" id="ins-footer" role="group" aria-label="第②步落点" data-i18n-aria="第②步落点"></div>
     </section>
 
     <!-- 区块③ 结果 -->
     <section class="section wizard-hidden" id="sec-results" aria-labelledby="h-results">
       <div class="sec-head">
-        <h2 class="sec-title" id="h-results"><span class="sec-step" aria-hidden="true">3</span><span class="codicon codicon-checklist" aria-hidden="true"></span>应用执行<span class="sec-sub">核对 Diff 并一键应用</span></h2>
+        <h2 class="sec-title" id="h-results"><span class="sec-step" aria-hidden="true">3</span><span class="codicon codicon-checklist" aria-hidden="true"></span><span data-i18n="应用执行">应用执行</span><span class="sec-sub" data-i18n="核对 Diff 并一键应用">核对 Diff 并一键应用</span></h2>
         <div class="sec-head-actions" id="results-head-actions"></div>
       </div>
       <div class="sec-body" id="results-body" aria-disabled="false">
@@ -127,9 +127,9 @@
   <!-- ── 0.2.7 P3 F16：设置浮层（只读，配置项来自 settings.json） ── -->
   <div class="modal-backdrop" id="settings-modal" hidden>
     <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <h3 class="modal-title" id="settings-title">设置</h3>
+      <h3 class="modal-title" id="settings-title" data-i18n="设置">设置</h3>
       <div class="modal-body" id="settings-body"></div>
-      <div class="modal-actions"><button type="button" class="btn btn-primary" data-action="settings-close">关闭</button></div>
+      <div class="modal-actions"><button type="button" class="btn btn-primary" data-action="settings-close" data-i18n="关闭">关闭</button></div>
     </div>
   </div>
 
@@ -142,8 +142,8 @@
       <div class="modal-actions pv-open-row">
         <span class="pv-note-inline" id="pv-note-inline"></span>
         <span>
-          <button type="button" class="btn btn-sec" data-action="preview-close" aria-label="关闭预览">关闭</button>
-          <button type="button" class="btn btn-primary" data-action="preview-open-editor">在编辑器中打开</button>
+          <button type="button" class="btn btn-sec" data-action="preview-close" aria-label="关闭预览" data-i18n-aria="关闭预览" data-i18n="关闭">关闭</button>
+          <button type="button" class="btn btn-primary" data-action="preview-open-editor" data-i18n="在编辑器中打开">在编辑器中打开</button>
         </span>
       </div>
     </div>
@@ -155,8 +155,8 @@
       <h3 class="modal-title" id="confirm-title"></h3>
       <div class="modal-body" id="confirm-body"></div>
       <div class="modal-actions">
-        <button type="button" class="btn btn-sec" data-action="confirm-cancel">取消</button>
-        <button type="button" class="btn btn-primary" data-action="confirm-ok" id="confirm-ok">确认</button>
+        <button type="button" class="btn btn-sec" data-action="confirm-cancel" data-i18n="取消">取消</button>
+        <button type="button" class="btn btn-primary" data-action="confirm-ok" id="confirm-ok" data-i18n="确认">确认</button>
       </div>
     </div>
   </div>

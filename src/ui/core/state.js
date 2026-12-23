@@ -25,6 +25,10 @@ import {
   uid,
 } from './util';
 
+import {
+  t,
+} from './i18n';
+
 /* ── 状态 ─────────────────────────────────────────────── */
 
 const PREFS = ['targetFormat', 'extPolicy', 'customInclude', 'customExclude', 'view',
@@ -94,6 +98,7 @@ export const S = {
   scopeRoot: null,                  // 扫描根目录（null = VS Code 打开的工作区；由宿主 init/state 下发）
   canUndo: false,                     // 是否存在可回退的上次应用快照
   undoFiles: 0,                       // 可回退的文件数
+  localePref: 'auto',                 // 0.2.18 界面语言偏好（auto|zh|en）；宿主是唯一真相，init 下发
 };
 
 export function persist() {
@@ -172,9 +177,9 @@ export function policyScope() {
 export function scopeText(fs) {
   fs = fs || { mode: 'all' };
   if (fs.mode === 'structured') return '*.json, *.jsonc, *.yaml, *.yml';
-  if (fs.mode === 'all') return '全部类型';
+  if (fs.mode === 'all') return t('全部类型');
   const inc = fs.include || [], exc = fs.exclude || [];
-  return '自定义: ' + (inc.length ? inc.join(', ') : '（空=全部）') + (exc.length ? ' · 排除 ' + exc.join(', ') : '');
+  return t('自定义: {inc}', { inc: inc.length ? inc.join(', ') : t('（空=全部）') }) + (exc.length ? t(' · 排除 {exc}', { exc: exc.join(', ') }) : '');
 }
 
 /** 扫描根目录徽标：过长路径只保留末三段（完整路径在 title 里）。 */

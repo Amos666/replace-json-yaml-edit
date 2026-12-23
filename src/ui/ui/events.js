@@ -33,6 +33,10 @@ import {
 } from '../core/util';
 
 import {
+  t as tr,
+} from '../core/i18n';
+
+import {
   buildExpressionSet,
   closeDirMenu,
   hideConfirm,
@@ -88,6 +92,17 @@ import {
 /** Shift 范围勾选的锚点（当前视图内的路径）。 */
 
 let lastTriPath = null;
+
+/** 复制文本到剪贴板：优先 navigator.clipboard，不可用时走宿主 copyToClipboard 通道。 */
+export function copyText(text) {
+  const done = function () { toast(tr('已复制 {text}', { text: text })); };
+  const fallback = function () { post({ type: 'copyToClipboard', text: text }); done(); };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+  } catch (_e) { fallback(); }
+}
 
 
 /**
@@ -159,6 +174,11 @@ export function onClick(e) {
     case 'reset-scope-root': post({ type: 'resetScopeRoot' }); break;
     case 'settings': showSettings(); break;
     case 'settings-close': hideSettings(); break;
+    case 'set-locale': {
+      // 0.2.18 界面语言切换：宿主持久化偏好并重发 init（整体重渲染），侧栏同步刷新。
+      post({ type: 'setLocale', locale: t.getAttribute('data-locale') });
+      break;
+    }
     case 'preview-close': hidePreview(); break;
     case 'preview-open-editor': if (S.previewUri) post({ type: 'openFile', uri: S.previewUri }); break;
     case 'pv-view': {
@@ -168,27 +188,18 @@ export function onClick(e) {
     }
     case 'copy-node-path': {
       const path = t.getAttribute('data-path') || '';
-      if (!path) break;
-      (function () {
-        const done = function () { toast('已复制 ' + path); };
-        const fallback = function () { post({ type: 'copyToClipboard', text: path }); done(); };
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(path).then(done, fallback);
-          } else fallback();
-        } catch (_e) { fallback(); }
-      })();
+      if (path) copyText(path);
       break;
     }
 
     case 'import': post({ type: 'importExpressionSet' }); break;
-    case 'export': post({ type: 'exportExpressionSet', data: buildExpressionSet() }); toast('已发出导出请求'); break;
+    case 'export': post({ type: 'exportExpressionSet', data: buildExpressionSet() }); toast(tr('已发出导出请求')); break;
     case 'history': post({ type: 'showReport' }); break;
     case 'help': post({ type: 'help' }); break;
     case 'undo-last': {
-      if (!S.canUndo) { toast('暂无可回退的批量修改'); break; }
+      if (!S.canUndo) { toast(tr('暂无可回退的批量修改')); break; }
       post({ type: 'undoLast' });
-      toast('正在回退上次批量修改…');
+      toast(tr('正在回退上次批量修改…'));
       break;
     }
 
@@ -200,9 +211,9 @@ export function onClick(e) {
         return other === 'text' ? i.engine === 'text' : (i.engine === 'structured' && !i.valueExpr && !(i.when && i.when.length));
       });
       if (otherList.length) {
-        showConfirm('切换修改模式',
-          '<p>当前还有 <strong>' + otherList.length + '</strong> 条' + (other === 'text' ? '文本' : '结构化') +
-          '指令。两种模式语义不同，切换后将清空它们，避免重复修改。</p><p class="sec-note">确认后不可撤销，请确认已保存需要的指令。</p>',
+        showConfirm(tr('切换修改模式'),
+          '<p>' + tr('当前还有 <strong>{n}</strong> 条{kind}指令。两种模式语义不同，切换后将清空它们，避免重复修改。', { n: otherList.length, kind: other === 'text' ? tr('文本') : tr('结构化') }) +
+          '</p><p class="sec-note">' + tr('确认后不可撤销，请确认已保存需要的指令。') + '</p>',
           function () {
             S.instructions = S.instructions.filter(function (i) {
               return other === 'text' ? i.engine !== 'text' : !(i.engine === 'structured' && !i.valueExpr && !(i.when && i.when.length));
@@ -212,7 +223,7 @@ export function onClick(e) {
             persist();
             bumpFlatVersion();  // 目标格式变了 → 可选后缀变了 → 勾选集缓存失效（U8 计数同源）
             renderInstructions(); renderScopePreserve(); renderWizard(); renderBottomBar(); renderOverview();
-            toast('已清空 ' + otherList.length + ' 条另一模式指令');
+            toast(tr('已清空 {n} 条另一模式指令', { n: otherList.length }));
           });
         break;
       }
@@ -227,7 +238,7 @@ export function onClick(e) {
       renderInstructions(); renderScopePreserve(); break;
     case 'add-ins': {
       const ins = newInstruction(); S.instructions.push(ins); S.activeInstructionId = ins.id;
-      commitInstructions(true); renderInstructions(); renderWizard(); announce('已添加指令');
+      commitInstructions(true); renderInstructions(); renderWizard(); announce(tr('已添加指令'));
       refocusPanel(ins.id, '[data-ins-field="literalFind"], [data-ins-field="sedPattern"], .ins-path');
       break;
     }
@@ -285,12 +296,12 @@ export function onClick(e) {
           yq.yqScript = sample.script;
           S.insSubMode = 'expr';
         }
-        commitInstructions(true); renderInstructions(); toast('已载入示例，可按需修改');
+        commitInstructions(true); renderInstructions(); toast(tr('已载入示例，可按需修改'));
       };
       const hasContent = eng === 'text'
         ? S.instructions.some(function (i) { return i.engine === 'text' && !i.literal && i.pattern; })
         : S.instructions.some(function (i) { return i.yqScript && i.yqScript.trim(); });
-      if (hasContent) showConfirm('载入示例', '<p>载入示例会覆盖当前表达式 / 替换内容，确定继续？</p>', apply);
+      if (hasContent) showConfirm(tr('载入示例'), '<p>' + tr('载入示例会覆盖当前表达式 / 替换内容，确定继续？') + '</p>', apply);
       else apply();
       break;
     }
@@ -388,7 +399,7 @@ export function onClick(e) {
       if (dirs.length && dir.indexOf(dirs[dirs.length - 1] + '/') === 0) dirs.push(dir);
       else S.filter.dirs = [dir];
       sendFilter(true); renderScopePreserve(); persist();
-      toast('已逐级聚焦到「' + dir + '」，点面包屑可回退'); break;
+      toast(tr('已逐级聚焦到「{dir}」，点面包屑可回退', { dir: dir })); break;
     }
     case 'chip': S.filter.raw = t.getAttribute('data-value'); sendFilter(true); renderScopePreserve(); persist(); break;
     case 'view': S.view = t.getAttribute('data-view'); S.filter.view = S.view; sendFilter(true); renderScopePreserve(); persist(); break;
@@ -418,8 +429,8 @@ export function onClick(e) {
         renderBottomBar(); break;
       }
       if (op === 'keepOnly') {
-        showConfirm('仅保留命中集',
-          '<p>将把选择集收敛为当前筛选视图 <strong>' + hits.length + '</strong> 个文件，命中集之外的已勾选项会被取消。此操作可能大批量取消勾选。</p>',
+        showConfirm(tr('仅保留命中集'),
+          '<p>' + tr('将把选择集收敛为当前筛选视图 <strong>{n}</strong> 个文件，命中集之外的已勾选项会被取消。此操作可能大批量取消勾选。', { n: hits.length }) + '</p>',
           function () { post({ type: 'batch', op: 'keepOnly', hits: hits }); });
         return;
       }
@@ -435,7 +446,7 @@ export function onClick(e) {
     case 'tri': {
       const path = t.getAttribute('data-path'), kind = t.getAttribute('data-kind');
       if (kind === 'file' && lockedByPath(path)) {
-        toast('此后缀不可勾选：当前目标格式只支持 ' + (whitelistText() || '全部类型'));
+        toast(tr('此后缀不可勾选：当前目标格式只支持 {scope}', { scope: whitelistText() || tr('全部类型') }));
         break;
       }
       const next = t.getAttribute('aria-checked') !== 'true';
@@ -443,7 +454,7 @@ export function onClick(e) {
         // 所见即所得：目录级联只作用于当前筛选视图内的后代
         const visibleUris = visibleFlat().filter(function (f) { return !isLocked(f) && f.path.indexOf(path + '/') === 0; }).map(function (f) { return f.uri; }).filter(Boolean);
         post({ type: 'selectFolder', path: path, checked: next, visibleUris: visibleUris });
-        toast((next ? '已勾选' : '已取消') + '「' + path + '」下可见的 ' + visibleUris.length + ' 个文件（筛选外不受影响）');
+        toast(tr('{act}「{path}」下可见的 {n} 个文件（筛选外不受影响）', { act: next ? tr('已勾选') : tr('已取消'), path: path, n: visibleUris.length }));
         lastTriPath = path;
       } else if (e.shiftKey && lastTriPath) {
         const vis = visibleFlat();
@@ -454,7 +465,7 @@ export function onClick(e) {
           : [rt.flatByPath[path]].filter(Boolean);
         targets = targets.filter(function (f) { return !isLocked(f); });
         targets.forEach(function (f) { if (f.uri) post({ type: 'select', uri: f.uri, checked: next }); });
-        toast('范围' + (next ? '勾选' : '取消') + ' ' + targets.length + ' 个文件（Shift 连续选择）');
+        toast(tr('范围{act} {n} 个文件（Shift 连续选择）', { act: next ? tr('勾选') : tr('取消'), n: targets.length }));
         lastTriPath = path;
       } else {
         const f = rt.flatByPath[path]; if (f && f.uri) post({ type: 'select', uri: f.uri, checked: next });
@@ -496,11 +507,16 @@ export function onClick(e) {
     case 'review-start': post({ type: 'review', action: 'start' }); break;
     case 'review': reviewAction(t.getAttribute('data-ra')); break;
 
-    case 'scan': flushPending(); post({ type: 'scan' }); toast('已发出重新扫描请求'); break;
+    case 'scan': flushPending(); post({ type: 'scan' }); toast(tr('已发出重新扫描请求')); break;
     case 'cancel-scan': post({ type: 'cancelScan' }); break;
     case 'preview-all': flushPending(); post({ type: 'previewAll' }); break;
     case 'apply': requestApply(); break;
-    case 'diff-mode': S.diffTextMode = t.getAttribute('data-view') === 'text' ? true : (t.getAttribute('data-view') === 'unified' ? false : !S.diffTextMode); renderResults(); break;
+    case 'diff-mode': {
+      // 'split'=左右对比（默认）｜'text'=纯文本｜'unified'=旧统一视图（兼容历史测试）
+      S.diffTextMode = t.getAttribute('data-view') === 'text';
+      renderResults();
+      break;
+    }
     case 'diff-toggle-failed': S.diffOnlyFailed = !S.diffOnlyFailed; renderResults(); break;
     case 'diff-toggle-ws': S.diffIgnoreWs = !S.diffIgnoreWs; renderResults(); break;
     case 'diff-prev':
@@ -764,6 +780,16 @@ function previewTargetFrom(e) {
 }
 
 export function onDblClick(e) {
+  // 结构化命中的 diff 行 / 结构预览节点行双击 → 复制节点 key 路径（如 $.a.b）。
+  // 行内的复制按钮（data-action）交给 onClick 处理，避免双击触发两次复制。
+  if (e.target.closest && !e.target.closest('[data-action]')) {
+    const line = e.target.closest('.diff-line.has-path, .pv-node-row');
+    if (line) {
+      const p = line.getAttribute('data-path') || line.getAttribute('data-node-path') || '';
+      if (p) { e.preventDefault(); copyText(p); }
+      return;
+    }
+  }
   const row = previewTargetFrom(e);
   if (!row) return;
   e.preventDefault();

@@ -2,6 +2,8 @@
 
 import * as vscode from 'vscode';
 import type { HostToWebview, ReportPayload } from '../shared/protocol.ts';
+import { ht } from '../shared/i18n.ts';
+import { DISPLAY_NAME } from './types.ts';
 import type { HostState, SkipItem } from './types.ts';
 
 /** 汇总一次 apply 的结果：扫描期跳过 + apply 期 hash 跳过 + 冲突 + 变更明细。 */
@@ -81,7 +83,7 @@ export function reportToMarkdown(
 export function showReport(post: (m: HostToWebview) => void, state: HostState): void {
   if (!state.lastReport) {
     void vscode.window.showInformationMessage(
-      'Batch Replace for JSON & YAML：暂无执行报告，请先应用一次变更。',
+      ht('{name}：暂无执行报告，请先应用一次变更。', { name: DISPLAY_NAME }),
     );
     return;
   }
@@ -92,14 +94,14 @@ export function showReport(post: (m: HostToWebview) => void, state: HostState): 
 /** exportReport：showSaveDialog + workspace.fs，零外部依赖。 */
 export async function exportReport(state: HostState): Promise<void> {
   if (!state.lastReport) {
-    void vscode.window.showInformationMessage('Batch Replace for JSON & YAML：暂无执行报告可导出。');
+    void vscode.window.showInformationMessage(ht('{name}：暂无执行报告可导出。', { name: DISPLAY_NAME }));
     return;
   }
   const folder = vscode.workspace.workspaceFolders?.[0];
   const target = await vscode.window.showSaveDialog({
     defaultUri: folder ? vscode.Uri.joinPath(folder.uri, 'batch-replace-report.md') : undefined,
     filters: { Markdown: ['md'] },
-    saveLabel: '导出报告',
+    saveLabel: ht('导出报告'),
   });
   if (!target) return;
   const md = reportToMarkdown(state.lastReport, {
@@ -107,5 +109,5 @@ export async function exportReport(state: HostState): Promise<void> {
     filterRaw: state.filter.raw,
   });
   await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(md));
-  void vscode.window.showInformationMessage('Batch Replace for JSON & YAML：报告已导出。');
+  void vscode.window.showInformationMessage(ht('{name}：报告已导出。', { name: DISPLAY_NAME }));
 }

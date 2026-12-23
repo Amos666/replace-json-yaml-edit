@@ -24,7 +24,7 @@ import { exportExpressionSet, importExpressionSet } from './expressionSet.ts';
 import { buildHtml, createPanel } from './html.ts';
 import { buildReport, exportReport, showReport } from './report.ts';
 import {
-  readConfig, recomputeFilter, refreshFileList, runScan, ScanCancelledError,
+  mergeSingleDirChains, readConfig, recomputeFilter, refreshFileList, runScan, ScanCancelledError,
 } from './scan.ts';
 import { collectPreviewNodes } from '../core/nodePaths.ts';
 import {
@@ -33,6 +33,10 @@ import {
 import { DISPLAY_NAME } from './types.ts';
 import type { HostState, TextCacheEntry } from './types.ts';
 import type { SelectionState } from '../core/types.ts';
+import {
+  LOCALE_KEY, ht, normalizePref, resolveLocale, setHostLocale, setLocalePref,
+} from '../shared/i18n.ts';
+import type { LocalePref } from '../shared/i18n.ts';
 
 let insSeq = 0;
 function genInsId(): string {
@@ -95,11 +99,30 @@ export class PanelController {
   private sidebarVisibleFn: (() => boolean) | undefined;
   /** 0.2.12：由侧栏隐藏触发的面板关闭置位，避免 onDidDispose 再反向关侧栏造成循环。 */
   private suppressSidebarClose = false;
+  /** 0.2.18 i18n：用户语言偏好（'auto'|'zh'|'en'），持久化于 globalState。 */
+  private localePref: LocalePref = 'auto';
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
     this.extensionUri = context.extensionUri;
+    // 0.2.18 i18n：'auto' 偏好按 VS Code 环境语言解析；用户可在设置浮层手动切换。
+    this.localePref = normalizePref(context.globalState.get<unknown>(LOCALE_KEY));
+    setLocalePref(this.localePref);
+    setHostLocale(resolveLocale(this.localePref, vscode.env.language));
   }
+
+  /** 0.2.18 i18n：设置浮层切换语言 → 持久化偏好并重发 init / 侧栏刷新。 */
+  private async onSetLocale(locale: LocalePref): Promise<void> {
+    this.localePref = normalizePref(locale);
+    await this.context.globalState.update(LOCALE_KEY, this.localePref);
+    setLocalePref(this.localePref);
+    setHostLocale(resolveLocale(this.localePref, vscode.env.language));
+    this.post({ type: 'init', payload: toInitPayload(this.state) });
+    await this.sidebarRefresh();
+  }
+
+  /** 0.2.18 i18n：宿主文案翻译（等价模块级 ht，便于 this.ht(...) 调用）。 */
+  private ht(s: string, params?: Record<string, string | number>): string { return ht(s, params); }
 
   /* ── 消息发送 / 错误 ─────────────────────────────────────── */
 
@@ -126,7 +149,7 @@ export class PanelController {
       payload: { message: err.message, detail: err.stack },
     });
     if (!delivered) {
-      void vscode.window.showErrorMessage(`${DISPLAY_NAME}：${err.message}`);
+      void vscode.window.showErrorMessage(ht('{name}：{msg}', { name: DISPLAY_NAME, msg: err.message }));
     }
   }
 
@@ -167,10 +190,10 @@ export class PanelController {
     this.state.equivalentGlob = buildEquivalentGlob(this.state);
     this.scheduleRecompute();
     void vscode.window.showInformationMessage(
-      `${DISPLAY_NAME}：${what}，已清空 ${count} 个文件的勾选。`,
-      '撤销',
+      ht('{name}：{what}，已清空 {n} 个文件的勾选。', { name: DISPLAY_NAME, what: ht(what), n: count }),
+      ht('撤销'),
     ).then((choice) => {
-      if (choice !== '撤销') return;
+      if (choice !== ht('撤销')) return;
       this.state.selection.baseInclude = before.baseInclude;
       this.state.selection.baseExclude = before.baseExclude;
       this.state.selection.treeFilter = before.treeFilter;
@@ -191,7 +214,6 @@ export class PanelController {
   /** 侧栏读取当前树节点：按过滤框原文做「显示过滤」，只隐藏不匹配的行，不改勾选态。 */
   getSidebarNodes(): TreeNode[] {
     const f = this.state.filter;
-    if (!f.raw.trim()) return this.state.tree;
     const walk = (nodes: TreeNode[]): TreeNode[] => {
       const out: TreeNode[] = [];
       for (const n of nodes) {
@@ -204,7 +226,8 @@ export class PanelController {
       }
       return out;
     };
-    return walk(this.state.tree);
+    const nodes = f.raw.trim() ? walk(this.state.tree) : this.state.tree;
+    return mergeSingleDirChains(nodes);
   }
   getSidebarFlat(): FlatItem[] { return this.state.flat; }
   getScopeRoot(): string | null { return this.state.scopeRoot; }
@@ -217,6 +240,13 @@ export class PanelController {
       .filter((f) => f.path.indexOf(dirPath + '/') === 0)
       .map((f) => f.uri);
     this.onSelectFolder(checked, uris);
+  }
+  /** 侧栏过滤框旁「全选过滤项」→ 勾选当前过滤命中的全部文件（面板批量操作同语义）。 */
+  sidebarSelectFiltered(): void {
+    const uris = this.state.flat
+      .filter((f) => matchTreeFilter(f.path, this.state.filter))
+      .map((f) => f.uri);
+    if (uris.length) this.onSelectFolder(true, uris);
   }
   /** 侧栏根目录操作 → 复用既有根目录 handler。 */
   sidebarChooseRoot(): Promise<void> {
@@ -257,10 +287,10 @@ export class PanelController {
         ? {
             path: cur,
             label: segs(cur).pop() || cur,
-            desc: `当前根目录 · ${this.state.flat.length} 个文件`,
+            desc: ht('当前根目录 · {n} 个文件', { n: this.state.flat.length }),
           }
         : null,
-      workspace: ws && ws !== cur ? { path: ws, label: ws, desc: '工作区根目录' } : null,
+      workspace: ws && ws !== cur ? { path: ws, label: ws, desc: ht('工作区根目录') } : null,
       recents: this.readRecentRoots()
         .filter((e) => e.path !== cur && e.path !== ws)
         .map((e) => ({ path: e.path, label: segs(e.path).slice(-2).join('/') || e.path, ts: e.ts })),
@@ -281,15 +311,15 @@ export class PanelController {
   async sidebarNewFolder(): Promise<void> {
     const base = this.state.scopeRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!base) {
-      void vscode.window.showErrorMessage(`${DISPLAY_NAME}：未打开工作区，请先「选择其他文件夹…」。`);
+      void vscode.window.showErrorMessage(ht('{name}：未打开工作区，请先「选择其他文件夹…」。', { name: DISPLAY_NAME }));
       return;
     }
     const name = await vscode.window.showInputBox({
-      title: '新建文件夹',
-      prompt: `在 ${base} 下新建子目录`,
-      placeHolder: '文件夹名称',
+      title: ht('新建文件夹'),
+      prompt: ht('在 {base} 下新建子目录', { base }),
+      placeHolder: ht('文件夹名称'),
       validateInput: (v) =>
-        v.trim() && !/[\\/:*?"<>|]/.test(v) ? undefined : '名称不能为空，且不能包含 \\ / : * ? " < > |',
+        v.trim() && !/[\\/:*?"<>|]/.test(v) ? undefined : ht('名称不能为空，且不能包含 \\ / : * ? " < > |'),
     });
     const trimmed = name?.trim();
     if (!trimmed) return;
@@ -301,7 +331,7 @@ export class PanelController {
       return;
     }
     await this.doScan({ refreshFiles: true, clearCache: false, sendInit: false });
-    this.postState(this.state.phase, `已新建文件夹：${dir}`);
+    this.postState(this.state.phase, ht('已新建文件夹：{dir}', { dir }));
   }
   /** 0.2.7 P1 F4：清空全部勾选（侧栏/批量条共用），可撤销。 */
   sidebarClearAll(): void { this.clearSelectionWithUndo('已清空全部勾选'); }
@@ -332,10 +362,10 @@ export class PanelController {
   getSidebarScopeText(): string {
     const root = this.state.scopeRoot
       ? (this.state.scopeRoot.split(/[\\/]/).filter(Boolean).pop() || this.state.scopeRoot)
-      : '工作区根目录';
+      : ht('工作区根目录');
     const flat = this.state.flat;
     const sel = flat.filter((f) => f.checked).length;
-    return `根目录 ${root} · 已选 ${sel}/${flat.length} 个文件`;
+    return ht('根目录 {root} · 已选 {sel}/{total} 个文件', { root, sel, total: flat.length });
   }
   /**
    * 0.2.12：图标/命令 = 双视图总开关。侧栏与编辑面板要么一起开、要么一起关：
@@ -553,7 +583,7 @@ export class PanelController {
 
       this.state.phase = 'results';
       const truncMsg = this.state.listTruncated
-        ? `文件数已达到上限 ${cfg.maxFiles}，列表可能不完整；请用筛选条件缩小范围，或在设置中调高 batchReplace.maxFiles。`
+        ? ht('文件数已达到上限 {max}，列表可能不完整；请用筛选条件缩小范围，或在设置中调高 batchReplace.maxFiles。', { max: cfg.maxFiles })
         : undefined;
       if (opts.sendInit) {
         this.post({ type: 'init', payload: toInitPayload(this.state) });
@@ -614,6 +644,7 @@ export class PanelController {
         }
         case 'setInstructions': this.onSetInstructions(msg.instructions); break;
         case 'setFilter': this.onSetFilter(msg.raw, msg.view); break;
+        case 'setLocale': await this.onSetLocale(msg.locale); break;
         case 'setScope': this.onSetScope(msg.instructionId, msg.scope); break;
         case 'select': this.onSelect(msg.uri, msg.checked); break;
         case 'selectFolder': this.onSelectFolder(msg.checked, msg.visibleUris); break;
@@ -622,7 +653,7 @@ export class PanelController {
         case 'setGlob': this.onSetGlob(msg.include, msg.exclude); break;
         case 'resetToGlob': this.onResetToGlob(); break;
         case 'scan': void this.doScan({ refreshFiles: true, clearCache: true, sendInit: false }); break;
-        case 'cancelScan': this.cancelScan(); this.postState('input', '扫描已取消'); break;
+        case 'cancelScan': this.cancelScan(); this.postState('input', ht('扫描已取消')); break;
         case 'pickDirectory': await this.onPickDirectory(); break;
         case 'resetScopeRoot': this.onResetScopeRoot(); break;
         case 'previewAll':
@@ -640,7 +671,7 @@ export class PanelController {
         case 'copyToClipboard': {
           try {
             await vscode.env.clipboard.writeText(msg.text);
-            void vscode.window.showInformationMessage(`${DISPLAY_NAME}：已复制 ${msg.text}`);
+            void vscode.window.showInformationMessage(ht('{name}：已复制 {text}', { name: DISPLAY_NAME, text: msg.text }));
           } catch (e) {
             this.postError(e);
           }
@@ -723,7 +754,7 @@ export class PanelController {
     this.state.filter = parseTreeFilter(raw, view);
     this.state.selection.treeFilter = this.state.filter;
     if (this.state.review.active) {
-      this.exitReview('筛选条件已变化，已退出逐个审阅，请重新进入。');
+      this.exitReview(ht('筛选条件已变化，已退出逐个审阅，请重新进入。'));
     }
     this.scheduleFilter(); // 150ms 防抖，仅重算命中高亮，不重新 findFiles
     this.scheduleAutoScan(); // 首次设定条件时自动载入一次文件列表
@@ -735,7 +766,7 @@ export class PanelController {
     this.state.equivalentGlob = buildEquivalentGlob(this.state);
     this.scheduleRecompute();
     this.scheduleAutoScan();
-    this.postState(this.state.phase, '文件范围已更新，将自动载入文件列表。');
+    this.postState(this.state.phase, ht('文件范围已更新，将自动载入文件列表。'));
   }
 
   private onResetToGlob(): void {
@@ -743,7 +774,7 @@ export class PanelController {
     this.state.equivalentGlob = buildEquivalentGlob(this.state);
     this.scheduleRecompute();
     this.scheduleAutoScan();
-    this.postState(this.state.phase, '已重置为 glob，将自动载入文件列表。');
+    this.postState(this.state.phase, ht('已重置为 glob，将自动载入文件列表。'));
   }
 
   /* ── 选择目录（bug1）：默认工作区根目录，可弹窗改到任意目录 ── */
@@ -756,7 +787,7 @@ export class PanelController {
       canSelectFiles: false,
       canSelectFolders: true,
       canSelectMany: false,
-      openLabel: '选择扫描根目录',
+      openLabel: ht('选择扫描根目录'),
       ...(defaultPath ? { defaultPath } : {}),
     });
     const dir = picked?.[0]?.fsPath;
@@ -771,7 +802,7 @@ export class PanelController {
     this.textCache.clear();
     await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
     await this.pushRecentRoot(dir);
-    this.postState(this.state.phase, `扫描根目录已切换为：${dir}`);
+    this.postState(this.state.phase, ht('扫描根目录已切换为：{dir}', { dir }));
   }
 
   /** 恢复默认：以 VS Code 打开的工作区根目录扫描。 */
@@ -780,7 +811,7 @@ export class PanelController {
     this.state.scopeRoot = null;
     this.textCache.clear();
     void this.doScan({ refreshFiles: true, clearCache: true, sendInit: false })
-      .then(() => this.postState(this.state.phase, '已恢复以工作区根目录扫描。'));
+      .then(() => this.postState(this.state.phase, ht('已恢复以工作区根目录扫描。')));
   }
 
   /* ── 逐个审阅 §6.4 ─────────────────────────────────────── */
@@ -789,7 +820,7 @@ export class PanelController {
     if (action === 'start') {
       const queue = reviewQueue(this.hitRelPaths());
       this.state.review = { active: queue.length > 0, index: 0, queue };
-      this.postReview(queue.length ? undefined : '当前没有命中文件，无法进入逐个审阅。');
+      this.postReview(queue.length ? undefined : ht('当前没有命中文件，无法进入逐个审阅。'));
       return;
     }
     const step = reviewStep(
@@ -822,7 +853,7 @@ export class PanelController {
         ...(diff ? { diff } : {}),
       };
     } else if (!r.active && !message) {
-      payload.message = '逐个审阅已结束。';
+      payload.message = ht('逐个审阅已结束。');
     }
     this.post({ type: 'review', payload });
   }
@@ -861,11 +892,11 @@ export class PanelController {
         type: 'undoState',
         payload: { available: this.lastSnapshot.length > 0, files: this.lastSnapshot.length },
       });
-      let toast = `已修改 ${result.appliedUris.length} 个文件 · ${result.changes} 处变更（已保存）`;
+      let toast = ht('已修改 {n} 个文件 · {c} 处变更（已保存）', { n: result.appliedUris.length, c: result.changes });
       if (result.saveFailures.length) {
-        toast += `；${result.saveFailures.length} 个文件保存失败`;
+        toast += ht('；{n} 个文件保存失败', { n: result.saveFailures.length });
         void vscode.window.showWarningMessage(
-          `${DISPLAY_NAME}：部分文件保存失败：${result.saveFailures.join('；')}`,
+          ht('{name}：部分文件保存失败：{files}', { name: DISPLAY_NAME, files: result.saveFailures.join('；') }),
         );
       }
       this.postState('report', toast);
@@ -880,12 +911,12 @@ export class PanelController {
   /** 一键回退：整体还原上次应用过的全部文件并立即保存（0.1.5）。 */
   private async onUndoLast(): Promise<void> {
     if (this.lastSnapshot.length === 0) {
-      this.postState(this.state.phase, '没有可回退的批量修改。');
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：没有可回退的批量修改。`);
+      this.postState(this.state.phase, ht('没有可回退的批量修改。'));
+      void vscode.window.showInformationMessage(ht('{name}：没有可回退的批量修改。', { name: DISPLAY_NAME }));
       return;
     }
     this.state.phase = 'applying';
-    this.postState('applying', '正在回退上次批量修改…');
+    this.postState('applying', ht('正在回退上次批量修改…'));
     try {
       const result = await restoreSnapshot(this.lastSnapshot);
       this.lastSnapshot = [];
@@ -894,11 +925,11 @@ export class PanelController {
       this.post({ type: 'undoState', payload: { available: false, files: 0 } });
       // 用还原后的原文重算补丁，避免旧 hash / 旧 diff 让「应用」重复写入
       await this.doScan({ refreshFiles: false, clearCache: true, sendInit: false });
-      let toast = `已回退 ${result.restored.length} 个文件（已保存）`;
+      let toast = ht('已回退 {n} 个文件（已保存）', { n: result.restored.length });
       if (result.saveFailures.length) {
-        toast += `；${result.saveFailures.length} 个文件保存失败`;
+        toast += ht('；{n} 个文件保存失败', { n: result.saveFailures.length });
         void vscode.window.showWarningMessage(
-          `${DISPLAY_NAME}：回退后部分文件保存失败：${result.saveFailures.join('；')}`,
+          ht('{name}：回退后部分文件保存失败：{files}', { name: DISPLAY_NAME, files: result.saveFailures.join('；') }),
         );
       }
       this.postState('results', toast);
@@ -985,7 +1016,7 @@ export class PanelController {
     applyExpressionSet(this.state, result.set);
     this.textCache.clear();
     if (result.warnings.length) {
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：${result.warnings.join(' ')}`);
+      void vscode.window.showInformationMessage(ht('{name}：{msg}', { name: DISPLAY_NAME, msg: result.warnings.join(' ') }));
     }
     await this.doScan({ refreshFiles: true, clearCache: true, sendInit: true });
   }
@@ -995,15 +1026,15 @@ export class PanelController {
     if (!result) return;
     void vscode.window.showInformationMessage(
       result.warnings.length
-        ? `${DISPLAY_NAME}：${result.warnings.join(' ')}`
-        : `${DISPLAY_NAME}：表达式集已导出。`,
+        ? ht('{name}：{msg}', { name: DISPLAY_NAME, msg: result.warnings.join(' ') })
+        : ht('{name}：表达式集已导出。', { name: DISPLAY_NAME }),
     );
   }
 
   private onHelp(): void {
     void vscode.window.showInformationMessage(
-      `${DISPLAY_NAME}：在「指令」区添加结构化(JSON/YAML)或文本(sed 风格)替换；` +
-      '在「文件范围」区用筛选条件与树勾选收敛范围；预览 Diff 后点「应用」，一次 Ctrl+Z 可整体撤销。',
+      ht('{name}：在「指令」区添加结构化(JSON/YAML)或文本(sed 风格)替换；' +
+      '在「文件范围」区用筛选条件与树勾选收敛范围；预览 Diff 后点「应用」，一次 Ctrl+Z 可整体撤销。', { name: DISPLAY_NAME }),
     );
   }
 
@@ -1027,13 +1058,13 @@ export class PanelController {
   async commandUseCursorPath(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：请先打开 JSON/YAML 文件并把光标放到目标键上。`);
+      void vscode.window.showInformationMessage(ht('{name}：请先打开 JSON/YAML 文件并把光标放到目标键上。', { name: DISPLAY_NAME }));
       return;
     }
     const isYaml = /\.ya?ml$/i.test(editor.document.fileName);
     const isJson = /\.jsonc?$/i.test(editor.document.fileName);
     if (!isYaml && !isJson) {
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：该命令仅支持 .json/.jsonc/.yaml/.yml 文件。`);
+      void vscode.window.showInformationMessage(ht('{name}：该命令仅支持 .json/.jsonc/.yaml/.yml 文件。', { name: DISPLAY_NAME }));
       return;
     }
     const key = this.cursorKey(editor);
@@ -1067,7 +1098,7 @@ export class PanelController {
   async commandUseSelectionAsPattern(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：请先选中一段文本。`);
+      void vscode.window.showInformationMessage(ht('{name}：请先选中一段文本。', { name: DISPLAY_NAME }));
       return;
     }
     let text = editor.document.getText(editor.selection).trim();
@@ -1076,7 +1107,7 @@ export class PanelController {
       if (range) text = editor.document.getText(range).trim();
     }
     if (!text) {
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：请先选中一段文本作为匹配模式。`);
+      void vscode.window.showInformationMessage(ht('{name}：请先选中一段文本作为匹配模式。', { name: DISPLAY_NAME }));
       return;
     }
     const ins: Instruction = {
@@ -1103,7 +1134,7 @@ export class PanelController {
     await this.doScan({ refreshFiles: true, clearCache: true, sendInit: true });
     const uris = this.state.flat.filter((f) => f.checked).map((f) => f.uri);
     if (!uris.length) {
-      void vscode.window.showInformationMessage(`${DISPLAY_NAME}：表达式集未匹配到可应用的文件。`);
+      void vscode.window.showInformationMessage(ht('{name}：表达式集未匹配到可应用的文件。', { name: DISPLAY_NAME }));
       return;
     }
     await this.onApply(uris);
@@ -1123,7 +1154,7 @@ export class PanelController {
     const hits = this.hitRelPaths();
     applyBatch(this.state.selection, hits, this.state.allRelPaths, 'selectAll');
     this.state.equivalentGlob = buildEquivalentGlob(this.state);
-    this.postState(this.state.phase, `已全选 ${hits.length} 个命中文件`);
+    this.postState(this.state.phase, ht('已全选 {n} 个命中文件', { n: hits.length }));
     this.scheduleRecompute();
   }
 

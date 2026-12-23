@@ -528,8 +528,14 @@ export const commands = {
   async getCommands(): Promise<string[]> { return []; },
 };
 
+/** 0.2.18 i18n：PanelController 构造时读取 env.language 解析 auto 语言偏好。 */
+export const env = {
+  language: 'zh-cn',
+  appName: 'Visual Studio Code',
+};
+
 export default {
   Uri, Position, Range, TextEdit, WorkspaceEdit, RelativePattern,
   CancellationTokenSource, Disposable, ViewColumn,
-  workspace, window, commands,
+  workspace, window, commands, env,
 };

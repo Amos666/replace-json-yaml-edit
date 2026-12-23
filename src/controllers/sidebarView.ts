@@ -12,6 +12,7 @@
 import * as vscode from 'vscode';
 import type { PanelController, SidebarRoots } from './controller.ts';
 import type { TreeNode } from '../shared/protocol.ts';
+import { getHostLocale, ht } from '../shared/i18n.ts';
 import { buildWebviewHtml, webviewResourceRoots } from './html.ts';
 
 interface RenderData {
@@ -22,6 +23,8 @@ interface RenderData {
   rootName: string;
   roots: SidebarRoots;
   version: string;
+  /** 0.2.18 i18n：侧栏自适应宿主语言（侧栏不提供手动切换入口）。 */
+  lang: 'zh' | 'en';
 }
 
 type SidebarMsg =
@@ -32,6 +35,7 @@ type SidebarMsg =
   | { type: 'unselectFolder'; path: string }
   | { type: 'filter'; raw: string }
   | { type: 'clearFilter' }
+  | { type: 'selectAllFiltered' }
   | { type: 'chooseRoot' }
   | { type: 'setRoot'; path: string }
   | { type: 'newFolder' }
@@ -108,6 +112,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         this.controller.sidebarSetFilter('');
         void vscode.commands.executeCommand('setContext', 'structedit.hasFilter', false);
         break;
+      case 'selectAllFiltered': this.controller.sidebarSelectFiltered(); break;
       case 'chooseRoot': void this.controller.sidebarChooseRoot(); break;
       case 'setRoot': void this.controller.sidebarSetRoot(m.path); break;
       case 'newFolder': void this.controller.sidebarNewFolder(); break;
@@ -127,7 +132,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     const root = this.controller.getScopeRoot();
     const rootName = root
       ? (root.split(/[\\/]/).filter(Boolean).pop() || root)
-      : '工作区根目录';
+      : ht('工作区根目录');
     const data: RenderData = {
       type: 'render',
       nodes: this.controller.getSidebarNodes(),
@@ -136,6 +141,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       rootName,
       roots: this.controller.getSidebarRoots(),
       version: this.version,
+      lang: getHostLocale(),
     };
     void this.view.webview.postMessage(data);
   }

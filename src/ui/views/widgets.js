@@ -4,6 +4,9 @@ import {
   esc,
   ic,
 } from '../core/util';
+import {
+  t,
+} from '../core/i18n';
 
 /* ── 小组件 HTML ───────────────────────────────────────── */
 
@@ -30,8 +33,8 @@ export function errBox(msg) {
   return '<div class="state-error">' + ic('error') +
     '<div class="err-line">' + esc(msg) + '</div>' +
     '<div class="state-actions">' +
-    '<button type="button" class="btn btn-sec btn-sm" data-action="retry-scan">' + ic('refresh') + ' 重试扫描</button>' +
-    '<button type="button" class="btn btn-sec btn-sm" data-action="help">' + ic('question') + ' 查看帮助</button>' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="retry-scan">' + ic('refresh') + ' ' + t('重试扫描') + '</button>' +
+    '<button type="button" class="btn btn-sec btn-sm" data-action="help">' + ic('question') + ' ' + t('查看帮助') + '</button>' +
     '</div></div>';
 }
 
@@ -54,8 +57,8 @@ export function highlight(text, ranges) {
 let toastTimer = null;
 
 export function toast(msg) {
-  const t = el('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
+  const box = el('toast'); box.textContent = msg; box.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { box.hidden = true; }, 2600);
   announce(msg);
 }
 

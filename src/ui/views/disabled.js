@@ -11,6 +11,10 @@ import {
   el,
 } from '../core/util';
 
+import {
+  t,
+} from '../core/i18n';
+
 /* ── 四态：禁用 ─────────────────────────────────────────── */
 // 只操作「本层标记为 busy」的元素，不触碰结构性禁用（🔒 徽标/不兼容快捷片）的 aria-disabled。
 // 同时设置原生 disabled，阻止键盘对已聚焦控件的输入；title 仅在原本没有时补，避免覆盖既有 tooltip。
@@ -48,14 +52,14 @@ function setSectionDisabled(secId, disabled, reason) {
 
 export function applyDisabled() {
   const busy = S.phase === 'applying';
-  const busyReason = '正在应用变更，请稍候';
+  const busyReason = t('正在应用变更，请稍候');
   ['sec-instructions', 'sec-scope', 'sec-results'].forEach(function (id) { setSectionDisabled(id, busy, busyReason); });
   document.querySelectorAll('.toolbar .btn').forEach(function (b) { markDisabled(b, busy, busyReason); });
   const bar = document.querySelector('.batchbar');
   if (bar) {
     const noHits = hitUris().length === 0;
     const on = busy || noHits;
-    const reason = busy ? busyReason : '当前无命中文件，请先设置文件范围或放宽筛选条件';
+    const reason = busy ? busyReason : t('当前无命中文件，请先设置文件范围或放宽筛选条件');
     bar.querySelectorAll('.btn').forEach(function (b) { markDisabled(b, on, reason); });
   }
 }

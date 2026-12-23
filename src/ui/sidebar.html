@@ -11,42 +11,45 @@
 <div id="wrap">
   <div class="root-wrap">
     <div class="root-bar">
-      <button type="button" class="root-pick" id="btn-root" title="选择根目录" aria-haspopup="listbox">
+      <button type="button" class="root-pick" id="btn-root" title="选择根目录" data-i18n-title="选择根目录" aria-haspopup="listbox">
         <span class="codicon codicon-folder-opened" aria-hidden="true"></span>
         <span class="rp-name" id="root-name">工作区根目录</span>
         <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
       </button>
-      <button type="button" class="root-alt" id="btn-root-alt" title="更换根目录" aria-label="更换根目录">
+      <button type="button" class="root-alt" id="btn-root-alt" title="更换根目录" data-i18n-title="更换根目录" aria-label="更换根目录" data-i18n-aria="更换根目录">
         <span class="codicon codicon-folder" aria-hidden="true"></span>
       </button>
     </div>
     <div class="root-dd" id="root-dd" role="listbox">
       <div class="q-head">
         <span class="codicon codicon-search" aria-hidden="true"></span>
-        <input class="q-input" id="root-q" type="text" spellcheck="false" placeholder="输入文件夹名称或路径…" aria-label="搜索根目录">
+        <input class="q-input" id="root-q" type="text" spellcheck="false" placeholder="输入文件夹名称或路径…" data-i18n-placeholder="输入文件夹名称或路径…" aria-label="搜索根目录" data-i18n-aria="搜索根目录">
       </div>
       <div class="q-list" id="root-list"></div>
-      <div class="q-foot"><span>↑↓ 选择</span><span>↵ 设为根目录</span><span>esc 取消</span></div>
+      <div class="q-foot"><span data-i18n="↑↓ 选择">↑↓ 选择</span><span data-i18n="↵ 设为根目录">↵ 设为根目录</span><span data-i18n="esc 取消">esc 取消</span></div>
     </div>
   </div>
   <div class="side-scope" id="side-scope" aria-live="polite"></div>
   <div class="filter-bar">
-    <input class="filter-input" id="filter-input" type="text" spellcheck="false" placeholder="路径 / 扩展名 / 关键词，! 排除" aria-label="过滤文件">
-    <button type="button" class="filter-clear" id="filter-clear" title="清除过滤" aria-label="清除过滤">
+    <input class="filter-input" id="filter-input" type="text" spellcheck="false" placeholder="路径 / 扩展名 / 关键词，! 排除" data-i18n-placeholder="路径 / 扩展名 / 关键词，! 排除" aria-label="过滤文件" data-i18n-aria="过滤文件">
+    <button type="button" class="filter-all" id="filter-select-all" title="全选过滤命中的文件" data-i18n-title="全选过滤命中的文件" aria-label="全选过滤命中的文件" data-i18n-aria="全选过滤命中的文件" disabled>
+      <span class="codicon codicon-check-all" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="filter-clear" id="filter-clear" title="清除过滤" data-i18n-title="清除过滤" aria-label="清除过滤" data-i18n-aria="清除过滤">
       <span class="codicon codicon-close" aria-hidden="true"></span>
     </button>
   </div>
-  <div class="side-tree" id="side-tree" role="tree" aria-label="文件范围"></div>
-  <div class="side-note">文件夹勾选包含子目录 · 筛选不会移除已选文件。行尾「N 处」为预览命中数<span class="side-ver" id="side-ver"></span></div>
+  <div class="side-tree" id="side-tree" role="tree" aria-label="文件范围" data-i18n-aria="文件范围"></div>
+  <div class="side-note"><span data-i18n="文件夹勾选包含子目录 · 筛选不会移除已选文件。行尾「N 处」为预览命中数">文件夹勾选包含子目录 · 筛选不会移除已选文件。行尾「N 处」为预览命中数</span><span class="side-ver" id="side-ver"></span></div>
 </div>
 <div class="ctx" id="ctx" role="menu">
-  <div class="mi" role="menuitem" data-act="setroot"><span class="codicon codicon-folder" aria-hidden="true"></span>设为根目录</div>
-  <div class="mi" role="menuitem" data-act="selectonly"><span class="codicon codicon-check-all" aria-hidden="true"></span>仅选中此文件夹</div>
-  <div class="mi" role="menuitem" data-act="unselect"><span class="codicon codicon-dash" aria-hidden="true"></span>取消选择此文件夹</div>
+  <div class="mi" role="menuitem" data-act="setroot"><span class="codicon codicon-folder" aria-hidden="true"></span><span data-i18n="设为根目录">设为根目录</span></div>
+  <div class="mi" role="menuitem" data-act="selectonly"><span class="codicon codicon-check-all" aria-hidden="true"></span><span data-i18n="仅选中此文件夹">仅选中此文件夹</span></div>
+  <div class="mi" role="menuitem" data-act="unselect"><span class="codicon codicon-dash" aria-hidden="true"></span><span data-i18n="取消选择此文件夹">取消选择此文件夹</span></div>
   <div class="sep" role="separator"></div>
-  <div class="mi" role="menuitem" data-act="copy"><span class="codicon codicon-copy" aria-hidden="true"></span>复制相对路径</div>
-  <div class="mi" role="menuitem" data-act="refresh"><span class="codicon codicon-refresh" aria-hidden="true"></span>刷新文件树</div>
-  <div class="mi" role="menuitem" data-act="clearall"><span class="codicon codicon-clear-all" aria-hidden="true"></span>清空全部勾选</div>
+  <div class="mi" role="menuitem" data-act="copy"><span class="codicon codicon-copy" aria-hidden="true"></span><span data-i18n="复制相对路径">复制相对路径</span></div>
+  <div class="mi" role="menuitem" data-act="refresh"><span class="codicon codicon-refresh" aria-hidden="true"></span><span data-i18n="刷新文件树">刷新文件树</span></div>
+  <div class="mi" role="menuitem" data-act="clearall"><span class="codicon codicon-clear-all" aria-hidden="true"></span><span data-i18n="清空全部勾选">清空全部勾选</span></div>
 </div>
 <script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>

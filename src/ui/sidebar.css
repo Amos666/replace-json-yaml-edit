@@ -171,6 +171,14 @@ button { cursor: pointer; }
   color: var(--c-muted);
 }
 .filter-clear:hover { background: var(--c-hover); color: var(--c-fg); }
+.filter-all {
+  flex: none; width: var(--row-h); height: var(--row-h);
+  display: grid; place-items: center;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--c-muted);
+}
+.filter-all:hover:not([disabled]) { background: var(--c-hover); color: var(--c-fg); }
+.filter-all[disabled] { opacity: 0.4; cursor: default; }
 
 /* ── 5. 范围摘要 / 注脚 ──────────────────────────────────── */
 .side-scope {

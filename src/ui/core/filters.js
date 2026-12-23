@@ -10,6 +10,10 @@ import {
   ic,
 } from './util';
 
+import {
+  t,
+} from './i18n';
+
 /* ── 显示用筛选匹配（§6.3，非扫描结果） ────────────────── */
 
 function globToRegex(g) {
@@ -166,10 +170,10 @@ export function validateGlob(raw) {
   for (const ch of (raw || '')) {
     if (ch === '{') curly++; else if (ch === '}') curly--;
     else if (ch === '[') square++; else if (ch === ']') square--;
-    if (curly < 0 || square < 0) return { ok: false, msg: '右括号多余' };
+    if (curly < 0 || square < 0) return { ok: false, msg: t('右括号多余') };
   }
-  if (curly !== 0) return { ok: false, msg: '花括号不匹配' };
-  if (square !== 0) return { ok: false, msg: '方括号不匹配' };
+  if (curly !== 0) return { ok: false, msg: t('花括号不匹配') };
+  if (square !== 0) return { ok: false, msg: t('方括号不匹配') };
   return { ok: true, msg: '' };
 }
 
@@ -238,8 +242,8 @@ export function lockedByPath(path) {
 }
 
 export function lockBadgeHtml() {
-  return '<span class="lock-badge" role="note" title="目标格式不支持此后缀，不可勾选">' +
-    ic('lock') + ' 不可选</span>';
+  return '<span class="lock-badge" role="note" title="' + t('目标格式不支持此后缀，不可勾选') + '">' +
+    ic('lock') + ' ' + t('不可选') + '</span>';
 }
 
 export function hitUris() {

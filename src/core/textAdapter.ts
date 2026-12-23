@@ -1,4 +1,5 @@
 import type { Instruction, Match, MinimalPatch } from './types.ts';
+import { ht } from '../shared/i18n.ts';
 
 export interface TextPlanOptions {
   maxMatches?: number;
@@ -58,10 +59,10 @@ export function planText(
 
   // §5.3 文件类型安全（all / custom 同样适用）
   if (text.slice(0, 8192).includes('\u0000')) {
-    return { patches: [], skipReason: '二进制文件已忽略' };
+    return { patches: [], skipReason: ht('二进制文件已忽略') };
   }
   if (new TextEncoder().encode(text).length > maxBytes) {
-    return { patches: [], skipReason: '文件超过大小上限，已跳过' };
+    return { patches: [], skipReason: ht('文件超过大小上限，已跳过') };
   }
 
   const lines = splitLines(text);

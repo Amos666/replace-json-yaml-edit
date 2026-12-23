@@ -3,6 +3,7 @@
 import { createSelection, parseTreeFilter, scopeToGlob, toGlobSummary } from '../core/index.ts';
 import type { Instruction, SelectionState } from '../core/types.ts';
 import type { InitPayload, SerializedSelection, TreePayload } from '../shared/protocol.ts';
+import { getHostLocale, getLocalePref } from '../shared/i18n.ts';
 import {
   DISPLAY_NAME, EXPRESSION_SET_VERSION,
 } from './types.ts';
@@ -118,6 +119,8 @@ export function toInitPayload(state: HostState): InitPayload {
   return {
     title: DISPLAY_NAME,
     expressionSetVersion: EXPRESSION_SET_VERSION,
+    language: getHostLocale(),
+    locale: getLocalePref(),
     instructions: state.instructions,
     selection: serializeSelection(state.selection),
     filter: state.filter,

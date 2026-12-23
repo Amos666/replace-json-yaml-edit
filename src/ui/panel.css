@@ -1111,7 +1111,8 @@ input.filter-input { width: 100%; padding-left: 24px; }
 /* diff 行：原生观感 = 行底色 + −/+ 符号着色，正文保持默认前景（不整行染红/绿） */
 .diff-line { display: flex; align-items: stretch; min-height: 18px; font-family: var(--font-code); font-size: 0.85em; }
 .diff-line .gutter {
-  flex: none; width: 42px; display: flex;
+  flex: none; width: 30px; padding-right: 4px;
+  display: flex; justify-content: flex-end;
   border-right: 1px solid var(--c-border);
   color: var(--c-muted); user-select: none;
 }
@@ -1135,6 +1136,27 @@ input.filter-input { width: 100%; padding-left: 24px; }
 .diff-line .word-del { background: color-mix(in srgb, var(--c-error) 22%, transparent); }
 .diff-line .word-add { background: color-mix(in srgb, var(--c-ins) 22%, transparent); }
 .word-hi { background: var(--c-sel); color: var(--c-sel-fg); }
+
+/* 左右对比（0.2.18 结果预览默认）：一行 = 左旧右新两格；单侧无行补斜纹空格子 */
+.diff-line.has-path { position: relative; cursor: copy; }
+.diff-line.has-path .text { padding-right: 20px; }
+.sbs-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.sbs-row > .diff-line { min-width: 0; }
+.sbs-row > .diff-line.sbs-left { border-right: 1px solid var(--c-border); }
+.sbs-row > .diff-line.sbs-right .gutter { border-left: none; }
+.sbs-empty {
+  min-height: 18px;
+  background: color-mix(in srgb, var(--c-fg) 4%, transparent);
+}
+/* 结构化命中行：悬停显示「路径 → 新值」提示 + 复制按钮；双击整行复制路径 */
+.line-copy {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  width: 16px; height: 16px; padding: 0; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--c-muted); opacity: 0; cursor: pointer;
+}
+.diff-line:hover .line-copy, .line-copy:focus-visible { opacity: 1; }
+.diff-line:hover .line-copy:hover { background: var(--c-hover); color: var(--c-fg); }
+.diff-line:hover .line-copy .codicon { font-size: 12px; }
 
 .diff-textmode {
   margin: 0; padding: 6px;
@@ -1316,6 +1338,10 @@ input.filter-input { width: 100%; padding-left: 24px; }
   background: var(--c-code-bg);
   color: var(--c-muted); font-family: var(--font-code); font-size: 0.78em; white-space: nowrap;
 }
+
+/* 0.2.18 界面语言：三枚小按钮，选中态与分段控件一致 */
+.lang-pick { display: inline-flex; gap: var(--sp-4); }
+.lang-btn[aria-pressed="true"] { background: var(--c-sel); color: var(--c-sel-fg); border-color: var(--c-sel); }
 
 /* toast：不设 display，保留 UA 的 [hidden] 生效 */
 .toast {

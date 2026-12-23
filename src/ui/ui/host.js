@@ -23,6 +23,11 @@ import {
 } from '../core/util';
 
 import {
+  setLang,
+  t,
+} from '../core/i18n';
+
+import {
   applyDisabled,
 } from '../views/disabled';
 
@@ -46,6 +51,7 @@ import {
   renderOverview,
   renderReview,
   renderWizard,
+  showSettings,
 } from '../views/shell';
 
 import {
@@ -57,6 +63,9 @@ import {
 
 export function onInit(p) {
   S.hasInit = true;
+  // 0.2.18 中英文自适应：语言由宿主下发（auto=按 VS Code 环境语言解析），webview 只跟随。
+  if (p.language) setLang(p.language);
+  S.localePref = p.locale || 'auto';
   S.title = p.title || S.title;
   S.instructions = Array.isArray(p.instructions) ? p.instructions.map(normalizeIns) : [];
   S.selection = normalizeSelection(p.selection);
@@ -83,6 +92,9 @@ export function onInit(p) {
   document.title = S.title;
   persist();
   renderAll();
+  // 语言切换后宿主重发 init：若设置浮层正开着，重渲染其内容以刷新语言按钮选中态
+  const sm = el('settings-modal');
+  if (sm && !sm.hidden) showSettings();
   // 面板重开时若恢复了持久化的过滤条件，补发一次 setFilter 触发宿主自动扫描，
   // 否则用户会看到「已恢复条件但树是空的」。
   if (S.filter.raw.trim() || S.filter.rows.length || S.filter.dirs.length) sendFilter(true);
@@ -150,9 +162,9 @@ export function onUndoState(p) {
 }
 
 export function onError(p) {
-  S.errors.push({ message: p.message || '发生错误', detail: p.detail || '' });
+  S.errors.push({ message: p.message || t('发生错误'), detail: p.detail || '' });
   renderErrorStrip(); renderInstructions(); renderScopePreserve(); renderResults();
-  announce('错误：' + (p.message || ''));
+  announce(t('错误：{msg}', { msg: p.message || '' }));
 }
 
 /** 0.2.7 U0：侧栏点文件 → 切换右侧 Diff（纯 UI 导航，不改宿主状态）。 */

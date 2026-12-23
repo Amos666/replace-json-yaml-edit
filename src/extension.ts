@@ -9,6 +9,8 @@
 import * as vscode from 'vscode';
 import { PanelController } from './controllers/controller.ts';
 import { SidebarViewProvider } from './controllers/sidebarView.ts';
+import { ht } from './shared/i18n.ts';
+import { DISPLAY_NAME } from './controllers/types.ts';
 
 export function activate(context: vscode.ExtensionContext): void {
   console.error('[Batch Replace] activate() v'
@@ -72,9 +74,9 @@ export function activate(context: vscode.ExtensionContext): void {
       void controller.commandOpenPanel();
       const cur = controller.getSidebarFilterText();
       return vscode.window.showInputBox({
-        title: '批量修改 · 文件过滤条件',
-        prompt: '路径 / 扩展名 / 关键词，空格分隔；! 排除。例：conf *.yaml !legacy',
-        placeHolder: '如 conf *.yaml !legacy',
+        title: ht('{name} · 文件过滤条件', { name: DISPLAY_NAME }),
+        prompt: ht('路径 / 扩展名 / 关键词，空格分隔；! 排除。例：conf *.yaml !legacy'),
+        placeHolder: ht('如 conf *.yaml !legacy'),
         value: cur,
       }).then((raw) => {
         if (raw !== undefined) {

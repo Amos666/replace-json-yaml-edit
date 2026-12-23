@@ -71,6 +71,10 @@ export interface DiffLine {
   text: string;
   oldNo?: number;
   newNo?: number;
+  /** 结构化补丁命中的节点路径（如 $.a.b）：悬停提示与双击复制用。 */
+  path?: string;
+  /** 结构化补丁写入的新值（序列化文本）：悬停提示用。 */
+  value?: string;
 }
 
 export interface FileDiff {
@@ -132,6 +136,10 @@ export interface ReportPayload {
 export interface InitPayload {
   title: string;
   expressionSetVersion: 3;
+  /** 0.2.18 i18n：宿主解析后的界面语言（'auto' 偏好按 vscode.env.language 解析）。 */
+  language: 'zh' | 'en';
+  /** 0.2.18 i18n：用户语言偏好原文（'auto'|'zh'|'en'），设置浮层高亮当前项用。 */
+  locale?: 'auto' | 'zh' | 'en';
   instructions: Instruction[];
   selection: SerializedSelection;
   filter: TreeFilter;
@@ -213,6 +221,8 @@ export type WebviewToHost =
   | { type: 'previewFile'; uri: string; path: string; into?: 'results' }
   /** 0.2.6：复制文本到系统剪贴板（webview 无权限时的降级通道）。 */
   | { type: 'copyToClipboard'; text: string }
+  /** 0.2.18 i18n：设置浮层切换界面语言，宿主持久化后重发 init。 */
+  | { type: 'setLocale'; locale: 'auto' | 'zh' | 'en' }
   | { type: 'importExpressionSet' }
   | { type: 'exportExpressionSet'; data: unknown }
   | { type: 'exportReport' }
