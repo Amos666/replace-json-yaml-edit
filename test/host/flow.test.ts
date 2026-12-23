@@ -1514,7 +1514,13 @@ test('0.2.18 makeFileDiff：结构化补丁行标注节点路径与新值', asyn
   assert.equal(rem!.path, '$.service.timeout', '删除行应标注节点路径');
   assert.equal(rem!.value, 'timeout: 45', '删除行应标注新值');
   assert.equal(add!.path, '$.service.timeout', '新增行应标注节点路径');
-  assert.ok(!diff.lines.some((l) => l.kind === 'context' && l.path), '上下文行不应标注路径');
+
+  // 0.2.18 反馈：上下文行（未修改节点）也标注所在 key 路径（悬停提示 + 双击复制）
+  const ctxName = diff.lines.find((l) => l.kind === 'context' && l.text === 'name: gateway');
+  const ctxRetries = diff.lines.find((l) => l.kind === 'context' && l.text === '  retries: 2');
+  assert.equal(ctxName?.path, '$.name', '上下文行应标注所在 key 路径');
+  assert.equal(ctxRetries?.path, '$.service.retries', '深层上下文行应标注完整 key 路径');
+  assert.ok(!ctxName!.value, '上下文行不标注新值');
 
   // 多补丁跨行插入：后续补丁的行号映射需计入前面的行数差（delta）
   const text2 = 'a: 1\nb: 2\nc: 3\n';
@@ -1534,12 +1540,53 @@ test('0.2.18 makeFileDiff：结构化补丁行标注节点路径与新值', asyn
   const remC = diff2.lines.find((l) => l.kind === 'remove' && l.text === 'c: 3');
   assert.equal(remC!.path, '$.c', 'c 补丁的删除行应正确标注 $.c');
 
-  // 文本引擎补丁（无 segs）不标注路径
+  // 文本引擎补丁（无 segs）：不标注新值；但 yml 文件的行仍带 key 路径（0.2.18 反馈）
   const diff3 = makeFileDiff(rec([{
     match: { instructionId: 't1', engine: 'text', range: { start: 0, end: 4 }, oldValue: 'a: 1', line: 1 },
     start: 0, end: 4, newText: 'a: 2',
   }]), text2);
-  assert.ok(!diff3.lines.some((l) => l.path), '文本补丁行不应有节点路径');
+  assert.ok(!diff3.lines.some((l) => l.value), '文本补丁行不应标注新值');
+  assert.equal(diff3.lines.find((l) => l.text === 'b: 2')?.path, '$.b', '结构化文件的行仍标注 key 路径');
+  assert.equal(diff3.lines.find((l) => l.kind === 'add' && l.text === 'a: 2')?.path, '$.a', '新增行按修改后文本取路径');
+});
+
+/* ── 0.2.18 反馈：原文预览载荷逐行 key 路径（悬停提示 + 双击复制） ── */
+test('0.2.18 onPreviewFile：fileContent 载荷携带逐行 key 路径', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot),
+    extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'),
+    extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+  // 宿主只向已 ready 的 webview 广播：先发 ready（真实 webview boot 时的首条消息）
+  stub.uiToHost({ type: 'ready' });
+  await until(() => stub.stubState.hostMessages.some((m) => m.type === 'init'), 'ready 后下发 init');
+  stub.uiToHost({
+    type: 'previewFile',
+    uri: stub.Uri.file(path.join(wsRoot, 'config', 'app.json')).toString(),
+    path: 'config/app.json',
+    into: 'results',
+  });
+  await until(
+    () => stub.stubState.hostMessages.some((m) => m.type === 'fileContent'),
+    '宿主回发 fileContent',
+  );
+  const fc = stub.stubState.hostMessages.filter((m) => m.type === 'fileContent').pop() as
+    | { payload?: { linePaths?: string[]; nodes?: unknown[] } }
+    | undefined;
+  const lp = fc?.payload?.linePaths;
+  assert.ok(Array.isArray(lp) && lp.length >= 4, `linePaths 应按行给出，实际 ${JSON.stringify(lp)}`);
+  assert.equal(lp![1], '$.version', '第 2 行 key 路径应为 $.version');
+  assert.equal(lp![2], '$.name', '第 3 行 key 路径应为 $.name');
+  assert.ok((fc?.payload?.nodes ?? []).length >= 2, '结构节点清单也应存在');
 });
 
 /* ── 0.2.18 结果预览默认左右对比：配对行、悬停路径提示、双击复制 key 路径 ── */
@@ -1610,6 +1657,33 @@ test('0.2.18 结果预览默认左右对比 + 悬停提示 + 双击复制路径'
   assert.ok(splitBtn && splitBtn.classList.contains('on'), '默认左右对比按钮高亮');
   (w.document.querySelector('[data-action="diff-mode"][data-view="text"]') as HTMLElement).click();
   assert.ok(w.document.querySelector('.diff-textmode'), '文本视图应渲染纯文本 diff');
+  (w.document.querySelector('[data-action="diff-mode"][data-view="split"]') as HTMLElement).click();
+
+  // 0.2.18 反馈：原文预览（无改动文件）行带 key 路径 → 悬停 title + 双击复制
+  msg('fileContent', {
+    uri: 'file:///a.yml', path: 'a.yml', ext: 'yml', truncated: false,
+    text: 'service:\n  timeout: 30\n',
+    linePaths: ['', '$.service.timeout', ''],
+    into: 'results',
+  });
+  const plainHit = w.document.querySelector('#results-body .diff-line.has-path[data-path="$.service.timeout"]') as HTMLElement | null;
+  assert.ok(plainHit, '原文预览的 timeout 行应有 has-path + data-path');
+  assert.match(plainHit!.getAttribute('title') || '', /\$\.service\.timeout/, '原文预览行悬停 title 应含路径');
+  (plainHit!.querySelector('.text') as HTMLElement).dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+  assert.ok(posted.some((m) => m.type === 'copyToClipboard' && m.text === '$.service.timeout'),
+    '原文预览行双击应复制 key 路径');
+
+  // 预览弹框文本视图：带路径行 has-path + title，双击同样复制
+  msg('fileContent', {
+    uri: 'file:///b.json', path: 'b.json', ext: 'json', truncated: false,
+    text: '{\n  "aa": {\n    "bb": 1\n  }\n}\n',
+    linePaths: ['', '$.aa', '$.aa.bb', '', ''],
+  });
+  const pvHit = w.document.querySelector('#preview-body .pv-line.has-path[data-path="$.aa.bb"]') as HTMLElement | null;
+  assert.ok(pvHit, '弹框文本视图带路径行应有 has-path');
+  assert.match(pvHit!.getAttribute('title') || '', /\$\.aa\.bb/, '弹框文本行 title 应含路径');
+  (pvHit!.querySelector('.pv-text') as HTMLElement).dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+  assert.ok(posted.some((m) => m.type === 'copyToClipboard' && m.text === '$.aa.bb'), '弹框文本行双击应复制路径');
   dom.window.close();
 });
 

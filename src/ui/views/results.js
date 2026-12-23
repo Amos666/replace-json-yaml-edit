@@ -151,7 +151,7 @@ function plainPaneHtml() {
     return '<div class="diff-pane">' + head + '<div class="pv-error">' + ic('warning') + ' ' + esc(pv.error) + '</div></div>';
   }
   const lines = String(pv.text || '').split('\n').map(function (t, i) {
-    return { kind: 'ctx', text: t, oldNo: String(i + 1), newNo: '' };
+    return { kind: 'ctx', text: t, oldNo: String(i + 1), newNo: '', path: (pv.linePaths && pv.linePaths[i]) || '' };
   });
   const trunc = pv.truncated
     ? '<div class="diff-warn">' + ic('warning') + ' ' + tr('内容已截断（只预览前 128KB）') + '</div>' : '';

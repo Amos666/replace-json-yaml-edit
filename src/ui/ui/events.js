@@ -783,7 +783,7 @@ export function onDblClick(e) {
   // 结构化命中的 diff 行 / 结构预览节点行双击 → 复制节点 key 路径（如 $.a.b）。
   // 行内的复制按钮（data-action）交给 onClick 处理，避免双击触发两次复制。
   if (e.target.closest && !e.target.closest('[data-action]')) {
-    const line = e.target.closest('.diff-line.has-path, .pv-node-row');
+    const line = e.target.closest('.diff-line.has-path, .pv-line.has-path, .pv-node-row');
     if (line) {
       const p = line.getAttribute('data-path') || line.getAttribute('data-node-path') || '';
       if (p) { e.preventDefault(); copyText(p); }

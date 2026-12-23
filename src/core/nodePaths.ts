@@ -137,3 +137,31 @@ export function collectPreviewNodes(
   }
   return [];
 }
+
+/** 行号 → key 路径映射（1-based）。同一行多个节点取先出现的；解析失败返回空表。 */
+export function linePathMapOf(
+  text: string,
+  format: 'json' | 'yaml' | 'text',
+  maxLines = 1500,
+): Map<number, string> {
+  const m = new Map<number, string>();
+  try {
+    for (const n of collectPreviewNodes(text, format, maxLines)) {
+      if (!m.has(n.line)) m.set(n.line, n.path);
+    }
+  } catch {
+    return new Map();
+  }
+  return m;
+}
+
+/** 把节点清单折成「按行号的 key 路径数组」（index = 行号-1，'' 表示该行不属于任何节点）。 */
+export function linePathsOf(text: string, nodes: PreviewNode[]): string[] {
+  const total = text.split('\n').length;
+  const out = new Array<string>(total).fill('');
+  for (const n of nodes) {
+    const i = n.line - 1;
+    if (i >= 0 && i < total && !out[i]) out[i] = n.path;
+  }
+  return out;
+}

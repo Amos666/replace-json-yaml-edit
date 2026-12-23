@@ -102,6 +102,9 @@ export interface FileContentPayload {
   truncated: boolean;
   /** 0.2.6 需求1：结构化文件的节点路径清单，供复制 $.a.b。文本/sed 文件为空。 */
   nodes?: PreviewNode[];
+  /** 0.2.18 反馈：按行号（index = 行号-1）给出的 key 路径，'' 表示该行不属于任何节点。
+   * 结构化文件才有；供原文预览/文本视图的悬停提示与双击复制。 */
+  linePaths?: string[];
   error?: string;
   /** 0.2.14：'results' = 渲染进结果预览区（无改动文件的原始内容），缺省打开预览弹框 */
   into?: 'results';

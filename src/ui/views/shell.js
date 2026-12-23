@@ -292,9 +292,13 @@ export function renderPreviewBody(p) {
   }
   const lines = String(p.text || '').split('\n');
   const shown = lines.slice(0, 1500);
+  const linePaths = S.pvLinePaths || [];
   let html = '<div class="pv-code">';
   shown.forEach(function (ln, i) {
-    html += '<div class="pv-line"><span class="pv-no">' + (i + 1) +
+    const p2 = linePaths[i] || '';
+    html += '<div class="pv-line' + (p2 ? ' has-path' : '') + '"' +
+      (p2 ? ' data-path="' + esc(p2) + '" title="' + esc(p2) + '"' : '') +
+      '><span class="pv-no">' + (i + 1) +
       '</span><span class="pv-text">' + esc(ln || ' ') + '</span></div>';
   });
   html += '</div>';
@@ -311,11 +315,13 @@ export function onFileContent(p) {
       truncated: !!p.truncated,
       error: p.error || '',
       loading: false,
+      linePaths: Array.isArray(p.linePaths) ? p.linePaths : [],
     };
     renderResults();
     return;
   }
   S.previewUri = p.uri || '';
+  S.pvLinePaths = Array.isArray(p.linePaths) ? p.linePaths : [];
   const title = el('preview-title');
   if (title) {
     title.innerHTML = ic('file') + '<span class="pv-path">' + esc(p.path || p.uri || '') + '</span>' +

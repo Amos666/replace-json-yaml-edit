@@ -1273,6 +1273,9 @@ input.filter-input { width: 100%; padding-left: 24px; }
 .preview-body { padding: 0; max-height: 64vh; }
 .pv-code { padding: 6px 0; background: var(--c-code-bg); font-family: var(--font-code); font-size: 0.9em; }
 .pv-line { display: flex; align-items: flex-start; min-height: 18px; }
+/* 0.2.18 反馈：带 key 路径的行可悬停提示、双击复制路径 */
+.pv-line.has-path { cursor: copy; }
+.pv-line.has-path:hover { background: var(--c-hover); }
 .pv-no {
   flex: none; min-width: 44px; padding: 0 8px 0 6px;
   position: sticky; left: 0;

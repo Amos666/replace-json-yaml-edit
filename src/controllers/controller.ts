@@ -26,7 +26,7 @@ import { buildReport, exportReport, showReport } from './report.ts';
 import {
   mergeSingleDirChains, readConfig, recomputeFilter, refreshFileList, runScan, ScanCancelledError,
 } from './scan.ts';
-import { collectPreviewNodes } from '../core/nodePaths.ts';
+import { collectPreviewNodes, linePathsOf } from '../core/nodePaths.ts';
 import {
   applyExpressionSet, buildEquivalentGlob, createInitialState, toInitPayload, toTreePayload,
 } from './state.ts';
@@ -980,11 +980,13 @@ export class PanelController {
       error = `读取失败：${(e as Error).message}`;
     }
     // 0.2.6 需求1：结构化文件生成节点路径清单（仅在前 1500 行内），供复制 $.a.b。
+    // 0.2.18 反馈：原文预览/文本视图也要有逐行 key 路径（悬停提示 + 双击复制），不再只在结构节点视图提供。
     const low = ext.toLowerCase();
     const fmt: 'json' | 'yaml' | 'text' =
       low === 'json' || low === 'jsonc' ? 'json'
         : low === 'yaml' || low === 'yml' ? 'yaml' : 'text';
-    const nodes = !error && text && into !== 'results' ? collectPreviewNodes(text, fmt) : [];
+    const nodes = !error && text && fmt !== 'text' ? collectPreviewNodes(text, fmt) : [];
+    const linePaths = linePathsOf(text, nodes);
     this.post({
       type: 'fileContent',
       payload: {
@@ -993,7 +995,7 @@ export class PanelController {
         ext,
         text,
         truncated,
-        ...(fmt !== 'text' ? { nodes } : {}),
+        ...(fmt !== 'text' ? { nodes, linePaths } : {}),
         ...(error ? { error } : {}),
         ...(into ? { into } : {}),
       },

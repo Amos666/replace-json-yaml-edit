@@ -13,8 +13,9 @@ import { realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import {
   applyPatches, candidateExtensions, effectiveFiles, extOf, isSelected,
-  matchScope, matchTreeFilter, pathToString, planFile,
+  linePathMapOf, matchScope, matchTreeFilter, pathToString, planFile,
 } from '../core/index.ts';
+import { structuredFormatOf } from '../core/extensionPolicy.ts';
 import type { MinimalPatch, TreeFilter } from '../core/types.ts';
 import { ht } from '../shared/i18n.ts';
 import type { DiffLine, FileDiff, FlatItem, TreeNode } from '../shared/protocol.ts';
@@ -388,12 +389,40 @@ export function diffLines(before: string[], after: string[]): DiffLine[] {
 
 export function makeFileDiff(rec: FileRecord, text: string): FileDiff {
   const before = text.split('\n');
-  const after = applyPatches(text, rec.patches).split('\n');
+  const afterText = applyPatches(text, rec.patches);
+  const after = afterText.split('\n');
   return {
     uri: rec.uri, path: rec.relPath,
-    lines: annotateDiffLines(diffLines(before, after), text, rec.patches),
+    lines: annotateKeyPaths(
+      annotateDiffLines(diffLines(before, after), text, rec.patches),
+      text, afterText, rec.relPath,
+    ),
     ...(rec.parseErrors.length || rec.conflictIds.length ? { failed: true } : {}),
   };
+}
+
+/**
+ * 0.2.18 反馈：未修改的行（上下文行）也要有 key 路径，否则悬停无提示、双击无法复制。
+ * 结构化文件用节点清单把每一行映射到所在 key 的路径；已带补丁标注的行
+ * （路径 + 写入新值）优先保留。文本/sed 文件不标注。
+ */
+function annotateKeyPaths(
+  lines: DiffLine[], beforeText: string, afterText: string, fileName: string,
+): DiffLine[] {
+  const fmt = structuredFormatOf(fileName);
+  if (!fmt) return lines;
+  const beforeMap = linePathMapOf(beforeText, fmt);
+  const afterMap = linePathMapOf(afterText, fmt);
+  if (!beforeMap.size && !afterMap.size) return lines;
+  return lines.map((l) => {
+    if (l.path) return l;
+    if (l.kind === 'add') {
+      const p = l.newNo != null ? afterMap.get(l.newNo) : undefined;
+      return p ? { ...l, path: p } : l;
+    }
+    const p = l.oldNo != null ? beforeMap.get(l.oldNo) : undefined;
+    return p ? { ...l, path: p } : l;
+  });
 }
 
 /**
