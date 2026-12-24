@@ -27,7 +27,10 @@ export function compilePath(raw: string): PathToken[] {
     }
     if (ch === '[') {
       i += 1;
-      if (src[i] === '*') {
+      if (src[i] === ']') {
+        // yq 的 .a[] 与 .a[*] 同义，统一为通配
+        tokens.push({ kind: 'wildcard' });
+      } else if (src[i] === '*') {
         tokens.push({ kind: 'wildcard' });
         i += 1;
       } else if (QUOTES.has(src[i])) {

@@ -1,6 +1,7 @@
 import * as jsonc from 'jsonc-parser';
 import type { Instruction, Match, MinimalPatch, Seg, ValueType } from './types.ts';
-import { compilePath, type PathToken } from './pathLang.ts';
+import { compilePath, pathToString, type PathToken } from './pathLang.ts';
+import { evalExpr, getPathValue } from './expression.ts';
 
 export interface StructPlanResult {
   patches: MinimalPatch[];
@@ -235,7 +236,11 @@ function planInsertPatch(
   const multiline = leading !== '';
   const unit = detectBaseUnit(text);
   const baseIndent = multiline ? leading : '';
-  const prefix = multiline ? ',' + eol + leading : ', ';
+  // 空容器（无成员）插第一个成员时不能带前导逗号，否则产出 "{, ..." 坏语法
+  const hasMembers = (parentNode?.children?.length ?? 0) > 0;
+  const prefix = !hasMembers
+    ? (multiline ? eol + leading : '')
+    : (multiline ? ',' + eol + leading : ', ');
   const renderedValue = renderInsertValue(finalValue, baseIndent, unit, eol, multiline);
   const body = finalAtKey !== null
     ? JSON.stringify(finalAtKey) + ': ' + renderedValue
@@ -254,7 +259,7 @@ function planInsertPatch(
   return { match, start: insertEdit.offset, end: insertEdit.offset, newText, note: '新增 key' };
 }
 
-export function planJsonc(text: string, instructions: Instruction[]): StructPlanResult {
+export function planJsonc(text: string, instructions: Instruction[], docValue?: unknown): StructPlanResult {
   const errors: jsonc.ParseError[] = [];
   const root = jsonc.parseTree(text, errors);
   if (!root || errors.length) {
@@ -275,8 +280,10 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
 
     const tokens = compilePath(ins.path);
     let paths = expandPath(root, tokens, []);
-    // §7.1 insert：新键走不存在的 path，由 modify 自动追加到对象末尾
-    if (ins.kind === 'insert' && paths.length === 0) {
+    // §7.1 / 0.2.19：insert 与非严格 set 都是「创建或覆盖」（yq = 语义）——目标缺失时
+    // 按深层新增处理；通配路径无法定位插入锚点，保持 0 命中
+    if ((ins.kind === 'insert' || (ins.kind === 'set' && !ins.strict)) && paths.length === 0 &&
+      !tokens.some(t => t.kind === 'wildcard')) {
       paths = [tokens.map(t => (t.kind === 'wildcard' ? '*' : t.value))];
     }
     // 0.2.1：set/delete 路径若因"父节点是标量"而无命中，给出明确说明，
@@ -293,6 +300,7 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
       continue;
     }
 
+    const arrayDelPatches: MinimalPatch[] = [];
     for (const segs of paths) {
       // 0.2.1：insert/set 的路径不能穿过标量（string/number/boolean/null），
       // 否则 jsonc.modify 会抛 "Can not add index to parent of type string" 并中断整个扫描。
@@ -319,6 +327,27 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
       let literal: string | null = null;
       if (ins.kind === 'delete') {
         value = undefined;
+      } else if (ins.valueExpr && (ins.selfExpr || ins.valueExpr.includes('$this'))) {
+        // 0.2.19 相对更新（|= / 通配 op=）：按目标自身扫描时原值求值，路径相对目标解析
+        if (node === undefined) {
+          parseErrors.push(`指令 ${ins.id} 相对更新：目标 ${ins.path} 不存在（已跳过）`);
+          continue;
+        }
+        if (docValue === undefined) {
+          parseErrors.push(`指令 ${ins.id} 相对更新：文档解析失败，无法读取目标原值（已跳过）`);
+          continue;
+        }
+        const gv = getPathValue(docValue, pathToString(segs));
+        if (!gv.found) {
+          parseErrors.push(`指令 ${ins.id} 相对更新：目标原值读取失败 ${pathToString(segs)}（已跳过）`);
+          continue;
+        }
+        const r = evalExpr(gv.value, ins.valueExpr, gv.value);
+        if (!r.ok || r.value === undefined) {
+          parseErrors.push(`指令 ${ins.id} 相对更新求值失败：${r.error ?? '未知错误'}（已跳过）`);
+          continue;
+        }
+        value = r.value;
       } else {
         try {
           value = parseValue(ins.value, ins.valueType, oldType);
@@ -329,9 +358,9 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
         }
       }
 
-      // 0.2.3：insert 且目标不存在 → 自己构造带缩进的新增补丁
+      // 0.2.3 / 0.2.19：insert 或非严格 set 且目标不存在 → 自己构造带缩进的新增补丁
       // （支持深层路径创建、数组父节点降级、嵌套值缩进），不走 jsonc.modify 的 content。
-      if (ins.kind === 'insert' && node === undefined) {
+      if ((ins.kind === 'insert' || ins.kind === 'set') && node === undefined) {
         const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const patch = planInsertPatch(text, root, segs, value, ins, parseErrors, eol);
         if (patch) { patches.push(patch); insertPatches.add(patch); }
@@ -357,8 +386,32 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
         let end = edit.offset + edit.length;
         let note: string | undefined;
 
-        // §7.1 delete 后若残留整行空白，收敛补丁一并删除
-        if (ins.kind === 'delete') {
+        if (ins.kind === 'delete' && typeof lastSeg === 'number') {
+          // jsonc 对「最后一个数组元素」的删除只删前导逗号不删元素，且 splat 删除会产生
+          // 重叠编辑 —— 统一为「元素 + 相邻一个逗号」的区间，稍后合并（del(.a[]) 得到 []）。
+          const elemNode = jsonc.findNodeAtLocation(root, segs);
+          if (elemNode) {
+            start = elemNode.offset;
+            end = start + elemNode.length;
+            let e2 = end;
+            while (e2 < text.length && /[ \t\r\n]/.test(text[e2])) e2 += 1;
+            if (text[e2] === ',') {
+              end = e2 + 1;
+              while (end < text.length && /[ \t\r\n]/.test(text[end])) end += 1;
+            } else {
+              let s2 = start;
+              while (s2 > 0 && /[ \t\r\n]/.test(text[s2 - 1])) s2 -= 1;
+              if (text[s2 - 1] === ',') {
+                start = s2 - 1;
+              } else if (text[s2 - 1] === '[' && text[e2] === ']') {
+                // 唯一元素且无相邻逗号：连两侧空白一起收敛成空数组
+                start = s2;
+                end = e2;
+              }
+            }
+          }
+        } else if (ins.kind === 'delete') {
+          // §7.1 delete 后若残留整行空白，收敛补丁一并删除
           const lineStart = text.lastIndexOf('\n', start - 1) + 1;
           let lineEnd = text.indexOf('\n', end);
           lineEnd = lineEnd === -1 ? text.length : lineEnd + 1;
@@ -378,14 +431,31 @@ export function planJsonc(text: string, instructions: Instruction[]): StructPlan
           oldType,
           line: lineOf(text, start),
         };
-        patches.push({
+        const patch: MinimalPatch = {
           match,
           start,
           end,
           newText: literal ?? edit.content,
           ...(note ? { note } : {}),
-        });
+        };
+        if (ins.kind === 'delete' && typeof lastSeg === 'number') arrayDelPatches.push(patch);
+        else patches.push(patch);
       }
+    }
+    if (arrayDelPatches.length) {
+      // 合并重叠的数组元素删除区间（del(.a[]) 一次删多个元素时）
+      arrayDelPatches.sort((a, b) => a.start - b.start);
+      const mergedDels: MinimalPatch[] = [];
+      for (const p of arrayDelPatches) {
+        const last = mergedDels[mergedDels.length - 1];
+        if (last && p.start <= last.end) {
+          last.end = Math.max(last.end, p.end);
+          last.match = { ...last.match, range: { start: last.start, end: last.end } };
+        } else {
+          mergedDels.push(p);
+        }
+      }
+      patches.push(...mergedDels);
     }
   }
   // 0.2.3：多个 insert 锚在同一 offset（同一父对象末尾）时，按指令顺序合并为一个补丁，

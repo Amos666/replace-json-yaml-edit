@@ -62,17 +62,22 @@ export function planFile(
 
   // 0.2.6 需求2一期：仅结构化指令支持派生值/条件。先把文档解析成 JS 值，
   // 再解析每条指令的 when / valueExpr；条件不满足或表达式错误 → 跳过该指令并记账。
+  // 0.2.19：docValue 同时传给适配器，供相对更新（|= / 通配 op=）按目标求值。
   let effJsonIns = jsonIns;
   let effYamlIns = yamlIns;
+  let jsonDocValue: unknown;
+  let yamlDocValue: unknown;
   if ((jsonIns.length || yamlIns.length) &&
       expanded.some(i => i.engine === 'structured' && usesExprFeatures(i))) {
     if (jsonIns.length) {
-      const r = resolveInstructions(jsonIns, docValueFor(text, 'json'));
+      jsonDocValue = docValueFor(text, 'json');
+      const r = resolveInstructions(jsonIns, jsonDocValue);
       effJsonIns = r.instructions;
       parseErrors.push(...r.errors);
     }
     if (yamlIns.length) {
-      const r = resolveInstructions(yamlIns, docValueFor(text, 'yaml'));
+      yamlDocValue = docValueFor(text, 'yaml');
+      const r = resolveInstructions(yamlIns, yamlDocValue);
       effYamlIns = r.instructions;
       parseErrors.push(...r.errors);
     }
@@ -81,7 +86,7 @@ export function planFile(
   // 0.2.1：任何适配器抛异常都降级为该文件跳过，绝不让单文件问题中断整轮扫描
   if (jsonIns.length) {
     try {
-      const r = planJsonc(text, effJsonIns);
+      const r = planJsonc(text, effJsonIns, jsonDocValue);
       patches.push(...r.patches);
       if (r.parseErrors) parseErrors.push(...r.parseErrors);
     } catch (e) {
@@ -90,7 +95,7 @@ export function planFile(
   }
   if (yamlIns.length) {
     try {
-      const r = planYaml(text, effYamlIns);
+      const r = planYaml(text, effYamlIns, yamlDocValue);
       patches.push(...r.patches);
       if (r.parseErrors) parseErrors.push(...r.parseErrors);
     } catch (e) {

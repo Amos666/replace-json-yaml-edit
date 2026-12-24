@@ -1,7 +1,8 @@
 import { parseAllDocuments, LineCounter, isScalar, isMap, isSeq, isAlias } from 'yaml';
 import type { Document, Scalar, Node as YamlNode } from 'yaml';
 import type { Instruction, Match, MinimalPatch, Seg, ValueType } from './types.ts';
-import { compilePath, type PathToken } from './pathLang.ts';
+import { compilePath, pathToString, type PathToken } from './pathLang.ts';
+import { evalExpr, getPathValue } from './expression.ts';
 
 export interface StructPlanResult {
   patches: MinimalPatch[];
@@ -163,6 +164,33 @@ function insertMissingPatch(
   // 若末段是数组下标（数字），无键名，直接把值作为元素
   const hasKeyChain = typeof keySeg === 'string';
 
+  // 流式容器（root: {} / [..]）在花括号内插入，而不是把键追加到容器外面（0.2.19）
+  const pStart = parentNode?.range?.[0];
+  const pEnd = parentNode?.range?.[1];
+  if (pStart !== undefined && pEnd !== undefined && (text[pStart] === '{' || text[pStart] === '[')) {
+    const flowCh = text[pStart];
+    if (flowCh === '{' && !hasKeyChain) return null;
+    const at = pEnd - 1; // 收尾的 } / ] 之前
+    const src = text.slice(pStart, pEnd);
+    const empty = flowCh === '{' ? /^\{\s*\}$/.test(src) : /^\[\s*\]$/.test(src);
+    let inner: unknown = value;
+    for (let i = keyChain.length - 1; i >= 1; i -= 1) inner = { [keyChain[i]]: inner };
+    const body = flowCh === '{'
+      ? `${JSON.stringify(newKey)}: ${JSON.stringify(inner)}`
+      : JSON.stringify(hasKeyChain ? { [newKey]: inner } : value);
+    const match: Match = {
+      instructionId: ins.id,
+      engine: 'structured',
+      segs,
+      range: { start: at, end: at },
+      oldValue: undefined,
+      oldType: type,
+      line: lineOf(text, at),
+      ...(di > 0 ? { risky: 'multiDoc' as const } : {}),
+    };
+    return { match, start: at, end: at, newText: (empty ? '' : ', ') + body };
+  }
+
   let at: number;
   let baseIndent: string;
   let seqPrefix = '';
@@ -267,7 +295,7 @@ function riskyFor(
   return undefined;
 }
 
-export function planYaml(text: string, instructions: Instruction[]): StructPlanResult {
+export function planYaml(text: string, instructions: Instruction[], docValue?: unknown): StructPlanResult {
   const docs = parseAllDocuments(text, {
     keepSourceTokens: true,
     lineCounter: new LineCounter(),
@@ -288,7 +316,9 @@ export function planYaml(text: string, instructions: Instruction[]): StructPlanR
     for (let di = 0; di < docs.length; di += 1) {
       const doc = docs[di];
       let paths = expandPath(doc.contents as YamlNode, tokens, []);
-      if (ins.kind === 'insert' && paths.length === 0) {
+      // 0.2.19：insert 与非严格 set 都是「创建或覆盖」（yq = 语义）——目标缺失时按深层新增处理
+      if ((ins.kind === 'insert' || (ins.kind === 'set' && !ins.strict)) && paths.length === 0 &&
+        !tokens.some(t => t.kind === 'wildcard')) {
         paths = [tokens.map(t => (t.kind === 'wildcard' ? '*' : t.value))];
       }
       if (ins.scope === 'first') paths = paths.slice(0, 1);
@@ -311,12 +341,39 @@ export function planYaml(text: string, instructions: Instruction[]): StructPlanR
             continue;
           }
         }
+        // 0.2.19 相对更新（|= / 通配 op=）：按目标自身扫描时原值求值，路径相对目标解析
+        let selfConcrete: { value: unknown; valueType: ValueType } | null = null;
+        if (ins.kind === 'set' && ins.valueExpr && (ins.selfExpr || ins.valueExpr.includes('$this'))) {
+          if (!node) {
+            parseErrors.push(`指令 ${ins.id} 相对更新：目标 ${ins.path} 不存在（已跳过）`);
+            continue;
+          }
+          if (di > 0) {
+            parseErrors.push(`指令 ${ins.id} 相对更新：仅支持首个文档（已跳过）`);
+            continue;
+          }
+          if (docValue === undefined) {
+            parseErrors.push(`指令 ${ins.id} 相对更新：文档解析失败，无法读取目标原值（已跳过）`);
+            continue;
+          }
+          const gv = getPathValue(docValue, pathToString(segs));
+          if (!gv.found) {
+            parseErrors.push(`指令 ${ins.id} 相对更新：目标原值读取失败 ${pathToString(segs)}（已跳过）`);
+            continue;
+          }
+          const r = evalExpr(gv.value, ins.valueExpr, gv.value);
+          if (!r.ok || r.value === undefined) {
+            parseErrors.push(`指令 ${ins.id} 相对更新求值失败：${r.error ?? '未知错误'}（已跳过）`);
+            continue;
+          }
+          selfConcrete = { value: r.value, valueType: r.valueType ?? 'string' };
+        }
         const parentSegs = segs.slice(0, -1);
         const parent = (parentSegs.length
           ? doc.getIn(parentSegs, true)
           : doc.contents) as YamlNode | undefined;
-        // 目标键不存在 → 追加（含深层路径创建、数组降级、沿用缩进）
-        if (ins.kind === 'insert' && !node) {
+        // 目标键不存在 → 追加（含深层路径创建、数组降级、沿用缩进）；0.2.19 起非严格 set 同语义
+        if ((ins.kind === 'insert' || ins.kind === 'set') && !node) {
           const patch = insertMissingPatch(text, doc, segs, ins, di);
           if (patch) { patches.push(patch); insertPatches.add(patch); }
           continue;
@@ -363,8 +420,13 @@ export function planYaml(text: string, instructions: Instruction[]): StructPlanR
         // §7.2 set：复用原 Scalar 对象，用 value-end 保留行尾注释，禁止整篇输出
         if (!isScalar(node)) continue;
         const scalar = node as Scalar<unknown>;
-        const valueType = ins.valueType ?? oldType;
-        const value = parseValue(ins.value, ins.valueType, oldType);
+        const valueType = selfConcrete ? selfConcrete.valueType : (ins.valueType ?? oldType);
+        let value: unknown;
+        if (selfConcrete) {
+          value = selfConcrete.value;
+        } else {
+          value = parseValue(ins.value, ins.valueType, oldType);
+        }
         scalar.value = value;
         scalar.source = undefined;
         patches.push({

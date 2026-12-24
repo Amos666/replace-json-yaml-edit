@@ -8,6 +8,7 @@
  *
  * 语法（最小可用集）：
  *   - ${<path>}        路径取值，如 ${$.config.port}、${$.items[0].name}
+ *   - ${$this}         目标自身原值（仅相对更新 |= / 通配 op= 使用，须按目标求值）
  *   - 数字 / 布尔 / null 字面量
  *   - 单引号/双引号字符串字面量
  *   - 算术 + - * / （数字运算；+ 对字符串做拼接）
@@ -117,6 +118,7 @@ export function evalWhen(root: unknown, when: WhenCond[] | undefined): { ok: boo
 
 type Tok =
   | { t: 'path'; v: string }
+  | { t: 'self' }
   | { t: 'num'; v: number }
   | { t: 'str'; v: string }
   | { t: 'ident'; v: string }
@@ -132,7 +134,9 @@ function tokenize(src: string): Tok[] {
     if (ch === '$' && src[i + 1] === '{') {
       const end = src.indexOf('}', i + 2);
       if (end === -1) throw new Error('表达式路径缺少 }');
-      out.push({ t: 'path', v: src.slice(i + 2, end).trim() });
+      const inner = src.slice(i + 2, end).trim();
+      if (inner === '$this') out.push({ t: 'self' });
+      else out.push({ t: 'path', v: inner });
       i = end + 1;
       continue;
     }
@@ -171,12 +175,17 @@ function tokenize(src: string): Tok[] {
   return out;
 }
 
-/** 递归下降解析器。 */
+/** 递归下降解析器。self 传入时 ${$this} 解析为目标自身原值（相对更新）。 */
 class Parser {
   private i = 0;
   private toks: Tok[];
   private root: unknown;
-  constructor(toks: Tok[], root: unknown) { this.toks = toks; this.root = root; }
+  private self: unknown;
+  private selfSet = false;
+  constructor(toks: Tok[], root: unknown, self?: unknown) {
+    this.toks = toks; this.root = root;
+    if (arguments.length >= 3) { this.self = self; this.selfSet = true; }
+  }
 
   private peek(): Tok { return this.toks[this.i]; }
   private next(): Tok { return this.toks[this.i++]; }
@@ -222,6 +231,10 @@ class Parser {
     const t = this.next();
     if (t.t === 'num') return t.v;
     if (t.t === 'str') return t.v;
+    if (t.t === 'self') {
+      if (!this.selfSet) throw new Error('${$this} 仅用于相对更新（|= / 通配 +=），且需目标上下文');
+      return this.self;
+    }
     if (t.t === 'path') {
       const { found, value } = getPathValue(this.root, t.v);
       if (!found) throw new Error(`表达式路径不存在：${t.v}`);
@@ -268,12 +281,14 @@ class Parser {
   }
 }
 
-/** 求值表达式，返回带类型的结果。失败时 ok=false + error。 */
-export function evalExpr(root: unknown, expr: string): ExprResult {
+/** 求值表达式，返回带类型的结果。失败时 ok=false + error。
+ * self：相对更新时传入目标自身原值，${$this} 解析为它；此时 root 也应是目标自身（路径相对目标）。 */
+export function evalExpr(root: unknown, expr: string, self?: unknown): ExprResult {
   try {
     const toks = tokenize(expr);
     if (toks.length <= 1) return { ok: false, error: '表达式为空' };
-    const value = new Parser(toks, root).parse();
+    const parser = arguments.length >= 3 ? new Parser(toks, root, self) : new Parser(toks, root);
+    const value = parser.parse();
     return { ok: true, value, valueType: typeOfValue(value) };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
@@ -324,6 +339,11 @@ export function resolveInstructions(
     if (!cond.ok) {
       if (cond.error) errors.push(`指令 ${ins.id} 条件未满足：${cond.error}（已跳过）`);
       else errors.push(`指令 ${ins.id} 条件未满足（已跳过）`);
+      continue;
+    }
+    // 相对更新（|= / 通配 op=）：依赖每个目标自身的原值，不能整条预求值，交给适配器按目标求值
+    if (ins.valueExpr && (ins.selfExpr || ins.valueExpr.includes('$this'))) {
+      out.push(ins);
       continue;
     }
     if (ins.valueExpr) {

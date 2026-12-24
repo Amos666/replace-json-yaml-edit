@@ -464,14 +464,14 @@ test('0.2.6 表达式错误降级为 skip，不写坏文件', () => {
 });
 
 /* ── 0.2.7 P1 F1：严格变更策略 ── */
-test('0.2.7 严格策略：set 目标不存在 → 跳过并记账；宽松静默跳过', () => {
+test('0.2.7 严格策略：set 目标不存在 → 跳过并记账；宽松按 yq = 语义深创建（0.2.19）', () => {
   const before = '{\n  "a": 1\n}\n';
   const base = structured('s', 'set', '$.b', '2', 'number');
   const strict = planFile(before, 'a.json', [{ ...base, strict: true }]);
   assert.equal(applyPatches(before, strict.patches), before, '严格 set 不存在应跳过');
   assert.ok(strict.parseErrors?.some((m) => m.includes('严格修改')), '严格应记账说明原因');
   const loose = planFile(before, 'a.json', [base]);
-  assert.equal(applyPatches(before, loose.patches), before, '宽松 set 不存在静默跳过');
+  assert.equal(applyPatches(before, loose.patches), '{\n  "a": 1,\n  "b": 2\n}\n', '宽松 set 不存在按 yq = 语义深创建');
   assert.ok(!(loose.parseErrors || []).some((m) => m.includes('严格')), '宽松不应报严格错误');
 });
 

@@ -55,6 +55,8 @@ export interface Instruction {
   valueType?: ValueType; // 缺省 = 沿用旧值类型
   /** 0.2.6：派生值表达式，如 "${$.a} + ${$.b}" / "concat($.a, '-', $.b)"。与 value 互斥，优先于 value。 */
   valueExpr?: string;
+  /** 0.2.19：相对更新（yq |= / 通配 +=）：valueExpr 含 ${$this}，须按每个目标自身的扫描时原值求值，路径相对目标解析。 */
+  selfExpr?: boolean;
   /** 0.2.6：条件（全部满足才应用该指令）。一期仅结构化 JSON/YAML 支持。 */
   when?: WhenCond[];
   /** 0.2.7 P3 F13：yq 子集脚本（仅一条指令携带；engine 展开为多条普通指令）。 */

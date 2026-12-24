@@ -519,8 +519,9 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     await wait(900); // UI 防抖 300ms + 宿主防抖 200ms
 
     await until(
-      () => /变更\s*3/.test(ui.q('#ov-stats')?.textContent ?? ''),
-      `4 个已选文件里只有含 image 键的 3 个 yaml/yml 产生变更，概览：${ui.q('#ov-stats')?.textContent}`,
+      () => /变更\s*4/.test(ui.q('#ov-stats')?.textContent ?? ''),
+      // 0.2.19：宽松 set 缺失目标按 yq = 语义深创建，无 image 键的 json 也会新增
+      `4 个已选文件全部产生变更（json 深创建 image），概览：${ui.q('#ov-stats')?.textContent}`,
     );
 
     // 筛选快捷片 *.yaml 也应能匹配 .yml（同义扩展名，bug2）
@@ -589,8 +590,8 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     await wait(900);
 
     await until(
-      () => /变更\s*3/.test(ui.q('#ov-stats')?.textContent ?? ''),
-      `改值后变更计数应为 3，概览：${ui.q('#ov-stats')?.textContent}`,
+      () => /变更\s*4/.test(ui.q('#ov-stats')?.textContent ?? ''),
+      `改值后变更计数应为 4（含 json 深创建），概览：${ui.q('#ov-stats')?.textContent}`,
     );
 
     // 第 ③ 步结果区：0.2.12 对齐原型 §2.3 —— 只保留文件 diff 预览（无第二棵结果树，
@@ -638,8 +639,9 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     assert.equal(read('config/app.yaml'), 'name: demo\nimage: new:v3\n', 'app.yaml 应写入新值');
     assert.equal(
       read('config/app.json'),
-      '{\n  "version": "1",\n  "name": "demo"\n}\n',
-      'JSON 指令未配置，app.json 不应被改动',
+      '{\n  "version": "1",\n  "name": "demo",\n  "image": "new:v3"\n}\n',
+      // 0.2.19：宽松 set 缺失目标按 yq = 语义深创建，app.json 新增 image 键
+      'app.json 应深创建 image 键',
     );
     assert.equal(read('README.md'), '# demo\nold:v1\n', 'README.md 不应被改动');
   });
@@ -650,9 +652,9 @@ test('模拟整个修改流程：选文件 → 编辑值 → 预览 → 应用�
     const report = stub.stubState.hostMessages.find((m) => m.type === 'report');
     assert.ok(report, '应收到 report 消息');
     const payload = report!.payload as AnyMsg;
-    assert.equal(payload.changedFiles, 3, '变更文件数应为 3');
-    assert.equal(payload.changes, 3, '变更处数应为 3');
-    assert.match(stub.stubState.infoMessages.join(' '), /已修改 3 个文件/, '应弹出完成提示');
+    assert.equal(payload.changedFiles, 4, '变更文件数应为 4');
+    assert.equal(payload.changes, 4, '变更处数应为 4');
+    assert.match(stub.stubState.infoMessages.join(' '), /已修改 4 个文件/, '应弹出完成提示');
   });
 
   /* ── 组合：工作区外目录里选文件 → 改值 → 预览 → 应用落盘 ── */
@@ -1703,26 +1705,26 @@ test('0.2.18 表单⇄表达式双向同步：表单生成脚本、脚本回填�
   await until(() => !!w.document.querySelector('#yq-input'), '应出现表达式编辑器');
   assert.ok(!modal().hidden === false, '无丢失内容时切换不弹确认框');
   const yq = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
-  assert.equal(yq.value, '$.aa.bb = 112\n', '表达式应与表单同步生成');
+  assert.equal(yq.value, '.aa.bb = 112\n', '表达式应与表单同步生成（yq 原生路径不带 $ 前缀）');
   // 下发载荷：表单权威 + 脚本镜像（enabled:false，宿主规划忽略）
   const pl = lastIns();
   assert.ok(pl && pl.length === 2, `载荷应为 表单+镜像 两条，实际 ${JSON.stringify(pl)}`);
   assert.equal(pl![1].enabled, false, '脚本镜像应停用（不参与规划）');
 
   // 表达式编辑：追加 del 行 → 表单侧自动回填
-  yq.value = '$.aa.bb = 112\ndel($.aa.cc)\n';
+  yq.value = '.aa.bb = 112\ndel(.aa.cc)\n';
   yq.dispatchEvent(new w.Event('input', { bubbles: true }));
   w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="form"]')?.click();`);
   await until(() => w.document.querySelectorAll('.ins-row').length === 2, '脚本应同步出两条表单指令');
   const paths = Array.from(w.document.querySelectorAll('.ins-row .ins-path'))
     .map((n) => (n as HTMLInputElement).value);
-  assert.deepEqual(paths, ['$.aa.bb', '$.aa.cc'], 'set 与 del 都应回填到表单');
+  assert.deepEqual(paths, ['.aa.bb', '.aa.cc'], 'set 与 del 都应回填到表单（路径按输入形式保留）');
 
-  // 复杂行（一期不支持的 |=）：切回表单弹确认框，确认后丢弃无法转换的行
+  // 复杂行（一期不支持的 //=）：切回表单弹确认框，确认后丢弃无法转换的行
   w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="expr"]')?.click();`);
   await until(() => !!w.document.querySelector('#yq-input'), '应回到表达式编辑器');
   const yq2 = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
-  yq2.value = '$.aa.bb = 112\n$.aa.bb |= 5\n';
+  yq2.value = '$.aa.bb = 112\n$.aa.bb //= 5\n';
   yq2.dispatchEvent(new w.Event('input', { bubbles: true }));
   // 载荷切到「脚本权威」：只下发 yq 指令（enabled），避免表单子集造成重复修改
   await until(() => {
@@ -1741,23 +1743,39 @@ test('0.2.18 表单⇄表达式双向同步：表单生成脚本、脚本回填�
     .map((n) => (n as HTMLInputElement).value);
   assert.deepEqual(paths2, ['$.aa.bb'], '无法解析的行确认后被丢弃');
 
-  // 表单含表达式不支持的功能（严格策略）→ 切表达式弹确认；确认后脚本行保留、设置仅存表单
+  // 0.2.19：严格策略以「# (严格)」注解往返（不再丢失）——切表达式静默完成
   const strictSel = w.document.querySelector('.ins-row .ins-strict') as HTMLSelectElement;
   strictSel.value = '1';
   strictSel.dispatchEvent(new w.Event('change', { bubbles: true }));
   w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="expr"]')?.click();`);
-  await until(() => !modal().hidden, '表单含严格策略时切表达式应弹确认框');
+  await until(() => !!w.document.querySelector('#yq-input'), '严格策略注解往返：切表达式不弹确认框');
+  assert.equal(modal().hidden, true, '严格策略可往返，不应弹确认框');
+  const yq3 = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
+  assert.equal(yq3.value, '# (严格) .aa.bb = 112\n', '严格策略以注解保留在脚本中');
+
+  // 表单含表达式不支持的功能（执行条件）→ 切表达式弹确认；确认后脚本行保留、条件仅存表单
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="form"]')?.click();`);
+  await until(() => !!w.document.querySelector('.ins-row'), '回到表单');
+  w.eval(`document.querySelector('.ins-row [data-action="toggle-ins-adv"]')?.click();`);
+  await until(() => !!w.document.querySelector('[data-action="add-when"]'), '应展开高级区');
+  w.eval(`document.querySelector('[data-action="add-when"]')?.click();`);
+  await until(() => !!w.document.querySelector('.when-row'), '应出现条件行');
+  const whenPath = w.document.querySelector('.when-path') as HTMLInputElement;
+  whenPath.value = '$.env';
+  whenPath.dispatchEvent(new w.Event('input', { bubbles: true }));
+  w.eval(`document.querySelector('[data-action="ins-submode"][data-mode="expr"]')?.click();`);
+  await until(() => !modal().hidden, '表单含执行条件时切表达式应弹确认框');
   assert.ok(
-    (w.document.querySelector('#confirm-body')?.textContent || '').includes('严格变更策略'),
+    (w.document.querySelector('#confirm-body')?.textContent || '').includes('执行条件'),
     '确认框应列出丢失项',
   );
   w.eval(`document.querySelector('[data-action="confirm-ok"]')?.click();`);
   await until(() => !!w.document.querySelector('#yq-input'), '确认后进入表达式模式');
-  const yq3 = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
-  assert.equal(yq3.value, '$.aa.bb = 112\n', '脚本只含可转换行（严格策略不写入脚本）');
+  const yq4 = w.document.querySelector('#yq-input') as HTMLTextAreaElement;
+  assert.equal(yq4.value, '# (严格) .aa.bb = 112\n', '脚本只含可转换行（执行条件不写入脚本）');
   const pl2 = lastIns();
   assert.ok(pl2 && pl2.length === 2, '表单仍保留完整设置（非破坏性切换）');
-  assert.equal(pl2![0].strict, true, '表单侧严格策略仍在');
+  assert.ok(Array.isArray(pl2![0].when) && (pl2![0].when as unknown[]).length === 1, '表单侧执行条件仍在');
   assert.equal(pl2![1].enabled, false, '脚本镜像停用');
 });
 

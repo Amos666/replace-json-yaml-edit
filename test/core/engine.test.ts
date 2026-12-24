@@ -27,8 +27,9 @@ test('§5.4 / §10.5 混合会话：结构化指令按扩展名选解析器，�
   ];
   const { plans } = planSession(files, instructions);
   const result = join(files, plans);
-  assert.equal(result['config/app.yaml'], 'image: new:v2\n');
-  assert.equal(result['config/app.json'], '{"version":"2"}\n');
+  // 0.2.19：宽松 set 缺失目标按 yq = 语义深创建，app.yaml 新增 version、app.json 新增 image
+  assert.equal(result['config/app.yaml'], 'image: new:v2\nversion: "2"\n');
+  assert.equal(result['config/app.json'], '{"version":"2", "image": "new:v2"}\n');
   assert.equal(result['scripts/deploy.sh'], 'echo new:v2\n');
   assert.equal(result['docs/readme.md'], 'new:v2\n');
 });
