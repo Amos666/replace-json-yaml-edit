@@ -21,6 +21,9 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 
+import { YQ_SAMPLE } from '../../src/shared/sampleYq.ts';
+import { SED_SAMPLE } from '../../src/shared/sampleSed.ts';
+
 /**
  * 0.2.9：Webview 前端已按职责拆成 src/ui/{core,views,ui}/*.js，
  * 由 src/ui/main.js 统一装配。这里用 esbuild 在内存里打包成单文件再喂给 jsdom，
@@ -1292,6 +1295,69 @@ test('文本替换支持多条指令：每条指令一个独立面板，互不�
   // 脚本镜像同步重生成（丢弃的删除行从两边消失）
   const mirrorBack = sentInstructions().find((i) => i.sedScript !== undefined);
   assert.equal(mirrorBack?.sedScript, 's/timeout: 30/timeout: 45/g\ns/old:v1//g', '镜像应按转换后的指令重生成');
+  dom.window.close();
+});
+
+test('载入示例：结构化 yq 表达式与文本 sed 脚本都填充完整示例', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+  };
+  const posted: AnyMsg[] = [];
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => { posted.push(m as AnyMsg); },
+    getState: () => null, setState: () => {},
+  });
+  w.eval(await bundleWebview());
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  msg('init', {
+    title: '批量修改', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [], flat: [],
+    counts: { changes: 0, files: 0, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 0, total: 0 },
+    phase: 'results',
+  });
+
+  // 结构化引擎（默认）：载入示例 → 表达式编辑器应填入 yq 示例全文（回归：sample.script 取值错误载入空串）
+  w.eval("document.querySelector('[data-action=\"load-example\"]')?.click();");
+  await until(() => !!w.document.querySelector('#yq-input'), '应切换到表达式并渲染 yq 编辑器');
+  assert.equal(
+    (w.document.querySelector('#yq-input') as HTMLTextAreaElement).value,
+    YQ_SAMPLE,
+    '表达式应填入 yq 示例全文',
+  );
+
+  // 切到文本引擎：已有示例指令 → 弹清空确认
+  w.eval("document.querySelector('[data-action=\"engine-tab\"][data-engine=\"text\"]')?.click();");
+  await until(
+    () => !(w.document.getElementById('confirm-modal') as HTMLDialogElement | null)?.hidden,
+    '切引擎应弹清空确认框',
+  );
+  w.eval("document.querySelector('[data-action=\"confirm-ok\"]')?.click();");
+  await until(() => !!w.document.querySelector('.text-panel'), '应渲染文本面板');
+
+  // 文本引擎：载入示例 → sed 脚本编辑器应填入 sed 示例全文，并解析出替换 + 删除行两条指令
+  w.eval("document.querySelector('[data-action=\"load-example\"]')?.click();");
+  await until(() => !!w.document.querySelector('[data-ins-field="sedScript"]'), '应切换到 sed 子模式渲染脚本编辑器');
+  assert.equal(
+    (w.document.querySelector('[data-ins-field="sedScript"]') as HTMLTextAreaElement).value,
+    SED_SAMPLE,
+    'sed 脚本应填入示例全文',
+  );
+  await wait(400);
+  const sent = [...posted].reverse().find((m) => m.type === 'setInstructions');
+  // 引擎切换语义保留结构化 valueExpr 指令（3 条），只统计 sed 解析出的文本指令
+  const textIns = ((sent?.instructions as AnyMsg[]) ?? [])
+    .filter((i) => i.engine === 'text' && i.sedScript === undefined);
+  assert.equal(textIns.length, 2, 'sed 示例应解析出 2 条文本指令');
+  assert.equal(textIns[0].textOp, 'replace');
+  assert.equal(textIns[0].pattern, 'timeout: 30');
+  assert.equal(textIns[1].textOp, 'deleteLine');
+  assert.equal(textIns[1].pattern, '^#\\s*TODO');
   dom.window.close();
 });
 

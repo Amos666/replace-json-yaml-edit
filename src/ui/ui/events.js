@@ -381,14 +381,14 @@ export function onClick(e) {
       renderInstructions(); renderScopePreserve(); break;
     case 'add-ins': {
       if (curEngine() === 'text' && S.textSubMode === 'sed') {
-        // 0.2.21：sed 脚本子模式「添加」= 追加一条 s 命令行，光标落在查找段
+        // 0.2.21：sed 脚本子模式「添加」= 追加一条 s 命令行，光标落在查找段（第一个分隔符后）
         const sed = sedInstruction();
         const cur = sed ? String(sed.sedScript || '') : '';
-        const at = cur ? cur.replace(/\s+$/, '').length + 1 : 0;
+        const at = cur ? cur.replace(/\s+$/, '').length + 1 : 0; // 新行 's///' 中 's' 的索引
         syncFromSedScript((cur ? cur.replace(/\s+$/, '') + '\n' : '') + 's///');
         commitInstructions(true); renderInstructions();
         const ta = el('sed-input');
-        if (ta) { ta.focus(); ta.setSelectionRange(at + 1, at + 1); }
+        if (ta) { ta.focus(); ta.setSelectionRange(at + 2, at + 2); }
         break;
       }
       const ins = newInstruction(); S.instructions.push(ins); S.activeInstructionId = ins.id;
@@ -436,14 +436,14 @@ export function onClick(e) {
     case 'load-example': {
       // 0.2.8：载入示例脚本（原型「载入示例…」），仅当当前无脚本或用户确认时覆盖
       const eng = curEngine();
-      const sample = eng === 'text' ? SED_SAMPLE : YQ_SAMPLE;
+      const sample = eng === 'text' ? SED_SAMPLE : YQ_SAMPLE; // 两者均为脚本文本
       const apply = function () {
         if (eng === 'text') {
           // 文本模式：示例是 sed 脚本，落到 sed 子模式并解析为文本指令（两边一致）
           S.textSubMode = 'sed'; persist();
           syncFromSedScript(sample);
         } else {
-          syncFromScript(sample.script); // 脚本同步解析回表单指令，两边一致
+          syncFromScript(sample); // 脚本同步解析回表单指令，两边一致
           S.insSubMode = 'expr';
         }
         commitInstructions(true); renderInstructions(); toast(tr('已载入示例，可按需修改'));
