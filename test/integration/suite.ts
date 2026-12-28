@@ -257,9 +257,10 @@ test('§10.5 补例：混合会话中结构化指令按扩展名选解析器，�
   const jsonPlan = byUri.get('config/app.json');
   const yamlPlan = byUri.get('config/app.yaml');
   assert.ok(jsonPlan && yamlPlan);
-  // 两条结构化指令对 JSON/YAML 都适用，只有路径命中的那条产出补丁
-  assert.equal(jsonPlan.patches.length, 1, 'JSON 文件应只被 $.version 指令改动');
-  assert.equal(yamlPlan.patches.length, 1, 'YAML 文件应只被 $.image 指令改动');
+  // 0.2.19：宽松 set 缺失目标按 yq = 语义深创建 —— 两条结构化指令在 JSON/YAML 上各产 2 处补丁
+  // （JSON 深创建 image、YAML 深创建 version；文本指令按 fileScope 命中不受影响）
+  assert.equal(jsonPlan.patches.length, 2, 'JSON 文件应被 $.version（修改）+ $.image（深创建）改动');
+  assert.equal(yamlPlan.patches.length, 2, 'YAML 文件应被 $.image（修改）+ $.version（深创建）改动');
 });
 
 test('§10.5 应用即全部保存 + 一键回退落盘还原（0.1.5）', async () => {
