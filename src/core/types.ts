@@ -73,6 +73,10 @@ export interface Instruction {
   replacement?: string; // 支持 $1..$9、$&、$`、$'
   /** 0.2.7 P1 F6：UI 字面量模式标记（pattern 已是转义后的字面量 regex，core 不感知此字段）。 */
   literal?: boolean;
+  /** 0.2.21：perLine 语义（来自 sed s 命令）：无 g 时每行只替换首次命中，而非整文件首次。 */
+  perLine?: boolean;
+  /** 0.2.21：sed 脚本镜像（仅一条指令携带；engine 展开为多条普通指令，与 yqScript 同机制）。 */
+  sedScript?: string;
   lineRange?: { from?: number; to?: number }; // P1：行地址限定（1-based，可省略一端）
 }
 

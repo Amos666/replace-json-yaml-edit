@@ -27,6 +27,11 @@ import {
 } from '../core/structSync';
 
 import {
+  sedInstruction,
+  sedSyncNote,
+} from '../core/sedSync';
+
+import {
   applyDisabled,
 } from './disabled';
 
@@ -173,27 +178,45 @@ function literalPanelHtml(ins) {
     '</div>';
 }
 
-/** sed 子模式编辑区（每条指令一份，行号 gutter + 高亮影子 + 透明 textarea + 替换为）。 */
+/** sed 子模式编辑区：会话级 sed 脚本（单个输入框，一行一条命令，与 sed CLI 同语法）。
+ * 行号 gutter + 高亮影子 + 透明 textarea；脚本通过 sedSync 双向同步为普通文本指令。 */
 
-function sedEditorHtml(ins) {
-  const pattern = ins ? String(ins.pattern || '') : '';
-  const lines = pattern.split('\n');
-  const nums = lines.map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
-  const taH = Math.max(3, lines.length) * 1.55 + 'em';
+export function sedHighlight(text) {
+  return String(text || '').split('\n').map(function (ln) {
+    if (!ln) return '<span class="cl"></span>';
+    if (/^\s*#/.test(ln)) return '<span class="cc">' + esc(ln) + '</span>';
+    const seps = '/|,~#';
+    let out = '', last = 0, i = 0, seg = 0;
+    if (ln[0] === 's' && seps.indexOf(ln[1] || '') >= 0) {
+      out += '<span class="cf">s</span>'; last = 1; i = 1;
+    }
+    while (i < ln.length) {
+      if (ln[i] === '\\') { i += 2; continue; }
+      if (seps.indexOf(ln[i]) >= 0) {
+        out += esc(ln.slice(last, i)) + '<span class="cp">' + esc(ln[i]) + '</span>';
+        last = i + 1;
+      }
+      i += 1;
+    }
+    out += esc(ln.slice(last));
+    return out;
+  }).join('\n');
+}
+
+function sedScriptEditorHtml(script) {
+  const ln = String(script || '').split('\n');
+  const nums = ln.map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
+  const taH = Math.max(5, ln.length) * 1.55 + 'em';
   return '<div class="expr-area">' +
-    '<div class="field-label">' + tr('sed 表达式（JS 正则）') + '</div>' +
+    '<div class="field-label">' + tr('sed 脚本（与 sed 命令行同语法）') + '</div>' +
     '<div class="big-code">' +
       '<div class="gutter" aria-hidden="true">' + nums + '</div>' +
       '<div class="code-wrap">' +
-        '<pre class="code-hl" data-sed-hl aria-hidden="true">' + esc(pattern) + '</pre>' +
-        '<textarea class="yq-textarea" data-ins-field="sedPattern" spellcheck="false" style="height:' + taH + '" aria-label="' + tr('sed 表达式') + '">' + esc(pattern) + '</textarea>' +
+        '<pre class="code-hl" data-sed-hl aria-hidden="true">' + sedHighlight(script) + '</pre>' +
+        '<textarea class="yq-textarea" id="sed-input" data-ins-field="sedScript" spellcheck="false" style="height:' + taH + '" aria-label="' + tr('sed 脚本') + '">' + esc(script || '') + '</textarea>' +
       '</div>' +
     '</div>' +
-    '<div class="text-fields">' +
-      '<span class="label">' + tr('替换为') + '</span>' +
-      '<input class="input mono" data-ins-field="sedReplacement" value="' + esc(ins ? ins.replacement || '' : '') + '" placeholder="$1timeout: 45（$1..$9 反向引用，留空即删除命中）" spellcheck="false" aria-label="' + tr('替换为') + '">' +
-    '</div>' +
-    '<div class="hint-line">' + tr('一条指令一条正则<span class="dot">·</span>多条规则点「添加指令」<span class="dot">·</span>不支持跨行匹配<span class="dot">·</span>仅注入表达式，不注入 Shell 命令') + '</div>' +
+    '<div class="hint-line">' + tr('一行一条命令<span class="dot">·</span><code>s/查找/替换/标志</code> 与 <code>/模式/d</code> 删除行<span class="dot">·</span>分隔符 / | , # ~<span class="dot">·</span># 开头为注释<span class="dot">·</span>无 g 时每行只替换首次') + '</div>' +
     '</div>';
 }
 
@@ -382,8 +405,8 @@ export function renderInstructions() {
   el('tab-text').setAttribute('aria-selected', String(eng === 'text'));
   const body = el('ins-body');
   if (!S.hasInit) { body.innerHTML = skeletonHtml(3); return; }
-  // 表单视图只渲染表单指令（yqScript 是「表单 ⇄ 表达式」同步的脚本镜像，只在表达式子模式显示）
-  const list = S.instructions.filter(function (i) { return i.engine === eng && i.yqScript === undefined; });
+  // 表单视图只渲染表单指令（yqScript / sedScript 是「表单 ⇄ 脚本」同步的镜像，只在脚本子模式显示）
+  const list = S.instructions.filter(function (i) { return i.engine === eng && i.yqScript === undefined && i.sedScript === undefined; });
   const total = S.instructions.length;
   const mixed = S.instructions.some(function (i) { return i.engine === 'structured'; }) &&
     S.instructions.some(function (i) { return i.engine === 'text'; });
@@ -400,12 +423,15 @@ export function renderInstructions() {
   const langLabel = eng === 'structured'
     ? 'yq v4 · Mike Farah · YAML + JSON'
     : tr('已选 {n} 个文件（含 .yml / .json）', { n: Array.isArray(S.flat) ? S.flat.filter(function (f) { return f.checked; }).length : 0 });
-  // 0.2.18 反馈：表单 ⇄ 表达式同步状态徽标（有无法互转的内容时提示）
-  const sync = syncNote();
+  // 0.2.18 反馈：表单 ⇄ 表达式 / 字面量 ⇄ sed 同步状态徽标（有无法互转的内容时提示）
+  const sync = eng === 'structured' ? syncNote() : sedSyncNote();
   const syncHtml = eng === 'structured' && sync
     ? '<span class="sync-note" title="' + esc(S.insSubMode === 'expr' ? tr('这些行无法转换为表单，切换表单时会要求确认丢弃') : tr('表单包含表达式不支持的功能，切换表达式时会要求确认')) + '">' +
       ic('info') + ' ' + (S.insSubMode === 'expr' ? tr('有 {n} 行无法转换为表单', { n: sync }) : esc(sync)) + '</span>'
-    : '';
+    : (eng === 'text' && sync
+      ? '<span class="sync-note" title="' + esc(S.textSubMode === 'sed' ? tr('这些命令无法解析，切换字面量时会要求确认丢弃') : tr('指令包含 sed 表达不了的操作，切换 sed 时会要求确认')) + '">' +
+        ic('info') + ' ' + (S.textSubMode === 'sed' ? tr('有 {n} 行无法解析', { n: sync }) : esc(sync)) + '</span>'
+      : '');
   let html = '<div class="mode-bar">' +
     subSeg +
     '<span class="label">' + (eng === 'structured' ? tr('语言') : tr('适用范围')) + '</span>' +
@@ -416,19 +442,20 @@ export function renderInstructions() {
     '<button type="button" class="btn btn-sm" data-action="load-example">' + ic('symbol-function') + ' ' + tr('载入示例') + '</button>' +
     '</div>';
   if (eng === 'text') {
-    // 0.2.9：一条文本指令一个面板；当前子模式决定面板形态（字面量 / sed）
-    const literal = S.textSubMode !== 'sed';
-    const panels = list.filter(function (i) { return literal ? i.literal === true : !i.literal; });
-    const hidden = list.length - panels.length;
-    if (panels.length) {
-      html += panels.map(function (ins, idx) {
-        return textPanelHtml(ins, idx, literal ? literalPanelHtml(ins) : sedEditorHtml(ins));
-      }).join('');
+    if (S.textSubMode === 'sed') {
+      // 0.2.21：sed 子模式 = 会话级 sed 脚本编辑器（单个输入框，与 sed CLI 同语法）
+      const sed = sedInstruction();
+      html += sedScriptEditorHtml(sed ? sed.sedScript : '');
     } else {
-      html += textPanelHtml(null, 0, literal ? literalPanelHtml(null) : sedEditorHtml(null));
-    }
-    if (hidden > 0) {
-      html += '<div class="sec-note">' + ic('info') + ' ' + tr('另有 {n} 条指令在「{mode}」子模式下，此处未显示（仍会生效）。', { n: hidden, mode: literal ? tr('sed（高级）') : tr('字面量') }) + '</div>';
+      // 0.2.9：字面量子模式一条文本指令一个面板
+      const panels = list.filter(function (i) { return i.literal === true; });
+      if (panels.length) {
+        html += panels.map(function (ins, idx) {
+          return textPanelHtml(ins, idx, literalPanelHtml(ins));
+        }).join('');
+      } else {
+        html += textPanelHtml(null, 0, literalPanelHtml(null));
+      }
     }
   } else if (eng === 'structured' && S.insSubMode === 'expr') {
     // 0.2.8：原型 big-code 编辑器（行号 + 高亮影子 + 透明 textarea）

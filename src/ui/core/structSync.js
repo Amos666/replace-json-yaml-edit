@@ -14,6 +14,8 @@
  */
 import { parseYqSubset, instructionsToYq } from '../../core/yqExpr.ts';
 
+import { sedPayload } from './sedSync';
+
 import {
   S,
   curEngine,
@@ -86,9 +88,9 @@ export function migrateInstructions() {
   else if (forms.length || script.trim()) syncFromForms();
 }
 
-/** 当前应下发给宿主的指令载荷（见文件头说明） */
+/** 当前应下发给宿主的指令载荷（见文件头说明；文本引擎委托 sedSync.sedPayload） */
 export function currentInstructionsPayload() {
-  if (curEngine() !== 'structured') return S.instructions;
+  if (curEngine() === 'text') return sedPayload();
   const yq = yqInstruction();
   const script = yq ? String(yq.yqScript || '') : '';
   const scriptAuthoritative = S.insSubMode === 'expr' && script.trim() !== '' &&

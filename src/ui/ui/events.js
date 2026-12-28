@@ -35,6 +35,14 @@ import {
 } from '../core/structSync';
 
 import {
+  replaceTextInstructions,
+  sedInstruction,
+  syncFromSedScript,
+  syncSedFromInstructions,
+  textInstructions,
+} from '../core/sedSync';
+
+import {
   el,
   esc,
   uid,
@@ -45,8 +53,17 @@ import {
 } from '../../core/yqExpr.ts';
 
 import {
+  parseSedScript,
+  sedToLiteral,
+} from '../../core/sedDialect.ts';
+
+import {
   YQ_SAMPLE,
 } from '../../shared/sampleYq.ts';
+
+import {
+  SED_SAMPLE,
+} from '../../shared/sampleSed.ts';
 
 import {
   t as tr,
@@ -68,6 +85,7 @@ import {
   applyPolicyToActive,
   newInstruction,
   renderInstructions,
+  sedHighlight,
   yqHighlight,
 } from '../views/instructions';
 
@@ -159,6 +177,8 @@ function applyLiteralToInstruction(ins) {
   if (ins.litFirstOnly !== true) flags.push('g');
   ins.flags = flags.join('');
   ins.textOp = 'replace';
+  // 0.2.21：「仅替换每行首次出现」= 每行首次（与 sed 无 g 同语义）；此前实现误为整文件首次
+  ins.perLine = ins.litFirstOnly === true;
 }
 
 /**
@@ -199,6 +219,73 @@ function switchStructuredSubmode(toExpr) {
       '<p class="sec-note">' + esc(r.errors.join('；')) + '</p>',
       go);
   } else go();
+}
+
+/**
+ * 0.2.21：文本「字面量 ⇄ sed 脚本」自由切换（与 switchStructuredSubmode 同机制）。
+ *  - 字面量 → sed：指令生成脚本镜像（字面量转义后仍是同一正则，语义无损）；仅自定义
+ *    文件范围脚本表达不了时确认。
+ *  - sed → 字面量：只转换「纯文本查找 + 无 $ 引用替换」的 s 命令；正则模式、/pat/d
+ *    删除行等无法转换时弹确认框，确认后只转换其中的替换命令，其余行从两边丢弃。
+ */
+function switchTextSubmode(toSed) {
+  if (toSed === (S.textSubMode === 'sed')) return;
+  if (toSed) {
+    const gen = syncSedFromInstructions(); // 先把当前指令镜像成脚本，lost 即「脚本表达不了的设置」
+    const lost = gen.lost.slice();
+    const custom = textInstructions().filter(function (i) { return i.fileScope && i.fileScope.mode === 'custom'; }).length;
+    if (custom) lost.push(tr('{n} 条指令的自定义文件范围', { n: custom }));
+    const go = function () {
+      S.textSubMode = 'sed'; persist();
+      commitInstructions(true); renderInstructions();
+      const ta = el('sed-input'); if (ta) ta.focus();
+    };
+    if (lost.length) {
+      showConfirm(tr('切换到 sed'),
+        '<p>' + tr('当前指令包含 sed 脚本不支持的功能（{lost}）。切换后这些设置丢失，sed 命令作用于全部勾选文件。', { lost: lost.join('、') }) + '</p>' +
+        '<p class="sec-note">' + tr('取消则留在字面量模式，全部设置保持不变。') + '</p>',
+        go);
+    } else go();
+    return;
+  }
+  const sed = sedInstruction();
+  const script = sed ? String(sed.sedScript || '') : '';
+  if (!script.trim()) { S.textSubMode = 'literal'; persist(); renderInstructions(); return; }
+  const r = parseSedScript(script);
+  const scope = sed && sed.fileScope ? sed.fileScope : { mode: 'all' };
+  const converted = [];
+  const lostLines = [];
+  r.instructions.forEach(function (ins) {
+    const lit = ins.textOp === 'replace' ? sedToLiteral(ins) : null;
+    if (lit) {
+      const flags = (lit.caseSensitive ? '' : 'i') + (lit.firstOnly ? '' : 'g');
+      converted.push({
+        id: uid(), enabled: true, engine: 'text', fileScope: scope, textOp: 'replace',
+        literal: true, litFind: lit.find, litReplace: lit.replace,
+        litCaseSensitive: lit.caseSensitive, litWholeWord: false, litFirstOnly: lit.firstOnly,
+        pattern: escapeLiteral(lit.find), replacement: lit.replace, flags: flags,
+        perLine: lit.firstOnly,
+      });
+    } else {
+      lostLines.push(ins.textOp === 'replace'
+        ? 's/' + (ins.pattern || '') + '/' + (ins.replacement || '') + '/' + (ins.flags || '')
+        : '/' + (ins.pattern || '') + '/d');
+    }
+  });
+  const dropped = r.errors.concat(lostLines);
+  const go = function () {
+    // 字面量 = 可转换子集；确认后回到字面量模式并按指令重生成脚本（无法转换的行同步丢弃）
+    replaceTextInstructions(converted);
+    S.textSubMode = 'literal'; persist();
+    commitInstructions(true); renderInstructions();
+  };
+  if (!dropped.length) go();
+  else {
+    showConfirm(tr('切换到字面量'),
+      '<p>' + tr('sed 脚本有 {n} 行无法转换为字面量（只转换其中的替换命令），切换后这些行会从两边一起丢弃：', { n: dropped.length }) + '</p>' +
+      '<p class="sec-note">' + esc(dropped.join('；')) + '</p>',
+      go);
+  }
 }
 
 export function onClick(e) {
@@ -264,7 +351,7 @@ export function onClick(e) {
       // 0.2.7 P1 F2：模式互斥 —— 切到另一引擎时，若原引擎有指令，确认后清空（避免两套语义叠加）。
       const other = (eng === 'text') ? 'structured' : 'text';
       const otherList = S.instructions.filter(function (i) {
-        return other === 'text' ? i.engine === 'text' : (i.engine === 'structured' && !i.valueExpr && !(i.when && i.when.length));
+        return other === 'text' ? (i.engine === 'text' && i.sedScript === undefined) : (i.engine === 'structured' && !i.valueExpr && !(i.when && i.when.length));
       });
       if (otherList.length) {
         showConfirm(tr('切换修改模式'),
@@ -293,9 +380,20 @@ export function onClick(e) {
       bumpFlatVersion(); // 白名单变化：勾选集 / 目录三态缓存失效
       renderInstructions(); renderScopePreserve(); break;
     case 'add-ins': {
+      if (curEngine() === 'text' && S.textSubMode === 'sed') {
+        // 0.2.21：sed 脚本子模式「添加」= 追加一条 s 命令行，光标落在查找段
+        const sed = sedInstruction();
+        const cur = sed ? String(sed.sedScript || '') : '';
+        const at = cur ? cur.replace(/\s+$/, '').length + 1 : 0;
+        syncFromSedScript((cur ? cur.replace(/\s+$/, '') + '\n' : '') + 's///');
+        commitInstructions(true); renderInstructions();
+        const ta = el('sed-input');
+        if (ta) { ta.focus(); ta.setSelectionRange(at + 1, at + 1); }
+        break;
+      }
       const ins = newInstruction(); S.instructions.push(ins); S.activeInstructionId = ins.id;
       commitInstructions(true); renderInstructions(); renderWizard(); announce(tr('已添加指令'));
-      refocusPanel(ins.id, '[data-ins-field="literalFind"], [data-ins-field="sedPattern"], .ins-path');
+      refocusPanel(ins.id, '[data-ins-field="literalFind"], [data-ins-field="sedScript"], .ins-path');
       break;
     }
     case 'del-ins': {
@@ -316,9 +414,9 @@ export function onClick(e) {
       persist(); renderInstructions(); break;
     }
     case 'text-submode': {
-      // 0.2.9：文本二级模式（字面量 / sed）
-      S.textSubMode = t.getAttribute('data-mode') === 'sed' ? 'sed' : 'literal';
-      persist(); renderInstructions(); break;
+      // 0.2.21：文本子模式切换 = 双向转换同步（必要时确认丢失项）
+      switchTextSubmode(t.getAttribute('data-mode') === 'sed');
+      break;
     }
     case 'toggle-lit-case':
     case 'toggle-lit-word':
@@ -338,16 +436,12 @@ export function onClick(e) {
     case 'load-example': {
       // 0.2.8：载入示例脚本（原型「载入示例…」），仅当当前无脚本或用户确认时覆盖
       const eng = curEngine();
-      const sample = eng === 'text'
-        ? { pattern: '^(\\s*timeout:\\s*).*$', replacement: '$1timeout: 45' }
-        : { script: YQ_SAMPLE };
+      const sample = eng === 'text' ? SED_SAMPLE : YQ_SAMPLE;
       const apply = function () {
         if (eng === 'text') {
-          // 文本模式：示例是 JS 正则，落到 sed 子模式的指令（没有则新增）
+          // 文本模式：示例是 sed 脚本，落到 sed 子模式并解析为文本指令（两边一致）
           S.textSubMode = 'sed'; persist();
-          let ti = S.instructions.find(function (i) { return i.engine === 'text' && !i.literal; });
-          if (!ti) { ti = newInstruction('text'); S.instructions.push(ti); }
-          ti.textOp = 'replace'; ti.pattern = sample.pattern; ti.replacement = sample.replacement;
+          syncFromSedScript(sample);
         } else {
           syncFromScript(sample.script); // 脚本同步解析回表单指令，两边一致
           S.insSubMode = 'expr';
@@ -355,7 +449,9 @@ export function onClick(e) {
         commitInstructions(true); renderInstructions(); toast(tr('已载入示例，可按需修改'));
       };
       const hasContent = eng === 'text'
-        ? S.instructions.some(function (i) { return i.engine === 'text' && !i.literal && i.pattern; })
+        ? S.instructions.some(function (i) {
+          return i.engine === 'text' && (i.sedScript !== undefined ? String(i.sedScript || '').trim() !== '' : !!(i.pattern || i.litFind));
+        })
         : S.instructions.some(function (i) { return i.yqScript && i.yqScript.trim(); });
       if (hasContent) showConfirm(tr('载入示例'), '<p>' + tr('载入示例会覆盖当前表达式 / 替换内容，确定继续？') + '</p>', apply);
       else apply();
@@ -644,22 +740,17 @@ export function onInput(e) {
       if (got.created) { renderInstructions(); refocusPanel(lit.id, '[data-ins-field="' + field + '"]'); }
       return;
     }
-    if (field === 'sedPattern' || field === 'sedReplacement') {
-      // 0.2.9：sed 子模式 → 该面板指令的 pattern / replacement
-      const row = t.closest('[data-ins-row]'); if (!row) return;
-      const got = panelIns(row);
-      const sed = got.ins;
-      if (field === 'sedPattern') {
-        sed.pattern = t.value;
-        const hl = row.querySelector('[data-sed-hl]'); if (hl) hl.textContent = t.value;
-        const gut = row.querySelector('.big-code .gutter');
-        if (gut) gut.innerHTML = String(t.value || '').split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
-        t.style.height = (Math.max(3, String(t.value || '').split('\n').length) * 1.55) + 'em';
-      } else {
-        sed.replacement = t.value;
-      }
+    if (field === 'sedScript') {
+      // 0.2.21：sed 脚本编辑 → 解析回文本指令（两边实时同步）；失败行留在脚本，
+      // 切换回字面量时确认丢弃。UI 视图层同步高亮影子层与行号。
+      syncFromSedScript(t.value);
+      const area = t.closest('.expr-area');
+      const hl = area ? area.querySelector('.code-hl') : null; if (hl) hl.innerHTML = sedHighlight(t.value);
+      const gut = area ? area.querySelector('.big-code .gutter') : null;
+      const nLines = String(t.value || '').split('\n').length;
+      if (gut) gut.innerHTML = String(t.value || '').split('\n').map(function (_, i) { return '<div>' + (i + 1) + '</div>'; }).join('');
+      t.style.height = (Math.max(5, nLines) * 1.55) + 'em';
       commitInstructions();
-      if (got.created) { renderInstructions(); refocusPanel(sed.id, '[data-ins-field="' + field + '"]'); }
       return;
     }
     if (field === 'yqScript') {
@@ -720,8 +811,8 @@ export function onChange(e) {
   if (t.matches && t.matches('[data-ins-field]')) {
     const field = t.getAttribute('data-ins-field');
     // 面板字段（字面量 / sed / yq）已在 onInput 里翻译并提交，change 不再回写
-    if (field === 'literalFind' || field === 'literalReplace' || field === 'sedPattern' ||
-        field === 'sedReplacement' || field === 'yqScript') return;
+    if (field === 'literalFind' || field === 'literalReplace' || field === 'sedScript' ||
+        field === 'yqScript') return;
     const row = t.closest('[data-ins-row]'); if (!row) return;
     const ins = S.instructions.find(function (i) { return i.id === row.getAttribute('data-id'); }); if (!ins) return;
     ins[field] = (field === 'enabled') ? t.checked : (field === 'strict' ? t.value === '1' : t.value);

@@ -57,8 +57,8 @@
   --c-quickOutline: var(--vscode-quickInputList-focusOutline, var(--vscode-focusBorder));
   --c-shadow: var(--vscode-widget-shadow, transparent);
 
-  /* 字体与密度 */
-  --font-ui: var(--vscode-editor-font-family);
+  /* 字体与密度（中文回退链同 panel.css） */
+  --font-ui: var(--vscode-editor-font-family), 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
   --fs: var(--vscode-editor-font-size);
   --row-h: 22px;
   --ctl-h: 26px;

@@ -1207,6 +1207,8 @@ test('文本替换支持多条指令：每条指令一个独立面板，互不�
     const last = [...posted].reverse().find((m) => m.type === 'setInstructions');
     return (last?.instructions as AnyMsg[] | undefined) ?? [];
   };
+  // 0.2.21：sed 镜像指令（sedScript 字段，enabled:false）随载荷下发，不计入文本指令数
+  const sentText = (): AnyMsg[] => sentInstructions().filter((i) => i.sedScript === undefined);
   const typeInto = (row: Element, field: string, value: string): void => {
     const input = row.querySelector('[data-ins-field="' + field + '"]') as HTMLInputElement | null;
     assert.ok(input, `面板缺少输入框 ${field}`);
@@ -1227,10 +1229,10 @@ test('文本替换支持多条指令：每条指令一个独立面板，互不�
   const firstId = panels()[0].getAttribute('data-id');
   typeInto(panels()[0], 'literalReplace', 'timeout: 45');
   await wait(400); // setInstructions 防抖 300ms
-  assert.equal(sentInstructions().length, 1, '应只有 1 条指令');
-  assert.equal(sentInstructions()[0].id, firstId, '面板绑定的应是刚创建的指令');
-  assert.equal(sentInstructions()[0].pattern, 'timeout: 30', '字面量查找应转成 pattern');
-  assert.equal(sentInstructions()[0].replacement, 'timeout: 45', '字面量替换应转成 replacement');
+  assert.equal(sentText().length, 1, '应只有 1 条指令');
+  assert.equal(sentText()[0].id, firstId, '面板绑定的应是刚创建的指令');
+  assert.equal(sentText()[0].pattern, 'timeout: 30', '字面量查找应转成 pattern');
+  assert.equal(sentText()[0].replacement, 'timeout: 45', '字面量替换应转成 replacement');
 
   // 点「添加指令」→ 第二个独立面板，两条指令互不覆盖
   w.eval("document.querySelector('[data-action=\"add-ins\"]')?.click();");
@@ -1239,37 +1241,57 @@ test('文本替换支持多条指令：每条指令一个独立面板，互不�
   assert.ok(secondId && secondId !== firstId, `两个面板应绑定不同指令，实际 ${firstId} / ${secondId}`);
   typeInto(panels()[1], 'literalFind', 'old:v1');
   await wait(400);
-  const two = sentInstructions();
+  const two = sentText();
   assert.equal(two.length, 2, '应有 2 条文本指令');
   assert.equal(two.find((i) => i.id === firstId)?.pattern, 'timeout: 30', '第一条指令不应被第二条覆盖');
   assert.equal(two.find((i) => i.id === secondId)?.pattern, 'old:v1', '第二条指令应写入自己的面板');
   assert.ok(two.every((i) => i.engine === 'text'), '两条都应是文本指令');
 
-  // 切到 sed 子模式：字面量指令隐藏并提示，占位面板可再建一条 sed 指令
+  // 切到 sed 子模式：会话级脚本编辑器，预填由字面量指令生成的 sed 命令（语义无损，静默切换）
   w.eval("document.querySelector('[data-action=\"text-submode\"][data-mode=\"sed\"]')?.click();");
-  await until(() => !!w.document.querySelector('[data-ins-field="sedPattern"]'), 'sed 子模式应渲染 sed 编辑器');
-  assert.equal(panels().length, 1, 'sed 子模式下只留一个占位面板');
-  assert.match(
-    w.document.body.textContent ?? '',
-    /另有 2 条指令在「字面量」子模式下/,
-    '应提示另有 2 条字面量指令未显示',
+  await until(() => !!w.document.querySelector('[data-ins-field="sedScript"]'), 'sed 子模式应渲染脚本编辑器');
+  const scriptArea = () => w.document.querySelector('[data-ins-field="sedScript"]') as HTMLTextAreaElement;
+  assert.equal(
+    scriptArea().value,
+    's/timeout: 30/timeout: 45/g\ns/old:v1//g',
+    '脚本应包含由 2 条字面量指令生成的 s 命令',
   );
-  typeInto(panels()[0], 'sedPattern', '^# TODO');
-  await until(() => panels()[0].getAttribute('data-id') !== '', 'sed 占位面板应升级为绑定指令的面板');
   await wait(400);
-  const three = sentInstructions();
-  assert.equal(three.length, 3, 'sed 面板应新增第 3 条指令');
-  const sedIns = three.find((i) => i.id === panels()[0].getAttribute('data-id'));
-  assert.equal(sedIns?.pattern, '^# TODO', 'sed 表达式应原样作为 pattern');
-  assert.equal(sedIns?.literal, undefined, 'sed 指令不应带字面量标记');
+  // 切换本身不改变指令语义：载荷 = 2 条文本指令 + sed 镜像（enabled:false，宿主忽略）
+  const afterSwitch = sentInstructions();
+  assert.equal(afterSwitch.filter((i) => i.sedScript === undefined).length, 2, '切换后仍应是 2 条文本指令');
+  const mirror = afterSwitch.find((i) => i.sedScript !== undefined);
+  assert.ok(mirror && mirror.enabled === false, 'sed 脚本应以镜像指令（停用）下发');
 
-  // 删除面板只删它绑定的那条指令
-  w.eval("document.querySelector('.text-panel [data-action=\"del-ins\"]')?.click();");
-  await until(() => sentInstructions().length === 2, '删除后应剩 2 条指令');
-  assert.ok(
-    sentInstructions().every((i) => i.id !== sedIns?.id),
-    '被删的应是 sed 面板绑定的那条指令',
+  // 脚本侧追加 /pat/d 删除行 → 解析回 3 条文本指令（s 命令带 perLine 语义）
+  scriptArea().value = 's/timeout: 30/timeout: 45/g\ns/old:v1//g\n/^#\\s*TODO/d';
+  scriptArea().dispatchEvent(new w.Event('input', { bubbles: true }));
+  await wait(400);
+  const three = sentInstructions().filter((i) => i.sedScript === undefined);
+  assert.equal(three.length, 3, '脚本应解析出 3 条文本指令');
+  assert.equal(three[0].pattern, 'timeout: 30');
+  assert.equal(three[0].perLine, true, 'sed s 命令应是每行语义');
+  assert.equal(three[1].pattern, 'old:v1');
+  assert.equal(three[2].textOp, 'deleteLine', '/pat/d 应解析为删除行');
+  assert.equal(three[2].pattern, '^#\\s*TODO');
+
+  // 切回字面量：/pat/d 无法转换 → 弹确认框，确认后只转换其中的替换命令
+  w.eval("document.querySelector('[data-action=\"text-submode\"][data-mode=\"literal\"]')?.click();");
+  await until(
+    () => !(w.document.getElementById('confirm-modal') as HTMLDialogElement | null)?.hidden,
+    '含 /pat/d 时切回字面量应弹确认框',
   );
+  assert.match(w.document.body.textContent ?? '', /无法转换为字面量/, '确认框应说明只转换替换命令');
+  w.eval("document.querySelector('[data-action=\"confirm-ok\"]')?.click();");
+  await until(() => panels().length === 2, '确认后应只剩 2 个可转换的字面量面板');
+  await wait(400);
+  const back = sentInstructions().filter((i) => i.sedScript === undefined);
+  assert.equal(back.length, 2, '删除行被丢弃，剩 2 条字面量指令');
+  assert.ok(back.every((i) => i.literal === true), '转换产物应是字面量指令');
+  assert.equal(back.find((i) => i.litFind === 'timeout: 30')?.litReplace, 'timeout: 45', '字面量字段应完整还原');
+  // 脚本镜像同步重生成（丢弃的删除行从两边消失）
+  const mirrorBack = sentInstructions().find((i) => i.sedScript !== undefined);
+  assert.equal(mirrorBack?.sedScript, 's/timeout: 30/timeout: 45/g\ns/old:v1//g', '镜像应按转换后的指令重生成');
   dom.window.close();
 });
 

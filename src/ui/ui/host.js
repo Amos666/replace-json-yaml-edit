@@ -23,6 +23,10 @@ import {
 } from '../core/structSync';
 
 import {
+  migrateTextInstructions,
+} from '../core/sedSync';
+
+import {
   el,
 } from '../core/util';
 
@@ -73,6 +77,7 @@ export function onInit(p) {
   S.title = p.title || S.title;
   S.instructions = Array.isArray(p.instructions) ? p.instructions.map(normalizeIns) : [];
   migrateInstructions(); // 0.2.18 反馈：恢复表单 ⇄ 表达式镜像（表单权威，或纯脚本会话解析回表单）
+  migrateTextInstructions(); // 0.2.21：恢复字面量 ⇄ sed 脚本镜像（同机制）
   S.selection = normalizeSelection(p.selection);
   // 多级筛选条件只存在前端：面板重开时优先保留本地持久化的条件，
   // 仅当本地完全没有条件时才采用宿主下发的 raw（兼容旧表达式）。

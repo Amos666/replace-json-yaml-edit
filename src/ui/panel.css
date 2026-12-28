@@ -88,8 +88,10 @@
   --c-num: var(--vscode-charts-purple, var(--vscode-editor-foreground));
 
   /* diff */
-  --c-diff-del-bg: var(--vscode-diffEditor-removedLineBackground, transparent);
-  --c-diff-add-bg: var(--vscode-diffEditor-insertedLineBackground, transparent);
+  /* diff 底色：优先主题的 diffEditor 令牌（与 VS Code 内置 git diff 观感一致），
+     主题未提供时用极淡语义色兜底 */
+  --c-diff-del-bg: var(--vscode-diffEditor-removedLineBackground, color-mix(in srgb, var(--c-error) 10%, transparent));
+  --c-diff-add-bg: var(--vscode-diffEditor-insertedLineBackground, color-mix(in srgb, var(--c-ins) 10%, transparent));
 
   /* 徽标 / 勾选框 / 进度 / 滚动条 */
   --c-badge-bg: var(--vscode-badge-background);
@@ -110,9 +112,12 @@
   --c-note-border: var(--vscode-notifications-border, var(--vscode-editorWidget-border, var(--vscode-panel-border, transparent)));
   --c-note-fg: var(--vscode-notifications-foreground, var(--vscode-editor-foreground));
 
-  /* 字体与密度：与 VS Code Webview 默认基线一致（editor-font-*，字号用 em 相对缩放） */
-  --font-ui: var(--vscode-editor-font-family);
-  --font-code: var(--vscode-editor-font-family);
+  /* 字体与密度：与 VS Code Webview 默认基线一致（editor-font-*，字号用 em 相对缩放）。
+   * 中文字体：editor-font-family 通常不含 CJK 字形，Windows/macOS/Linux 会回退到
+   * 宋体等系统默认衬线，观感突兀。追加社区广泛推荐的中文字体回退链
+   * （Microsoft YaHei UI / PingFang SC / Noto Sans CJK SC 等，按平台命中）。 */
+  --font-ui: var(--vscode-editor-font-family), 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
+  --font-code: var(--vscode-editor-font-family), 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', monospace;
   --fs: var(--vscode-editor-font-size);
   --fw: var(--vscode-editor-font-weight);
   --c-icon: var(--vscode-icon-foreground);
@@ -1126,17 +1131,17 @@ input.filter-input { width: 100%; padding-left: 24px; }
 .diff-line.add { background: var(--c-diff-add-bg); }
 .diff-line.del .sign { color: var(--c-error); }
 .diff-line.add .sign { color: var(--c-ins); }
-/* 主题未提供 diff 行底色时，用极淡语义色兜底 */
-@supports (background: color-mix(in srgb, var(--c-fg) 10%, transparent)) {
-  .diff-line.del { background: color-mix(in srgb, var(--c-error) 10%, var(--c-diff-del-bg)); }
-  .diff-line.add { background: color-mix(in srgb, var(--c-ins) 10%, var(--c-diff-add-bg)); }
-}
-/* 词级高亮：只加底色，不加粗，避免与代码字重打架 */
+/* 词级高亮 = VS Code diffEditor 行内变更底色（比整行底色更饱和，重叠处自然加深），
+ * 圆角 2px；不加粗，避免与代码字重打架 */
 .diff-line .word-del, .diff-line .word-add, .word-hi {
-  padding: 0 1px; border-radius: var(--radius-sm); font-weight: inherit;
+  padding: 0 1px; border-radius: 2px; font-weight: inherit;
 }
-.diff-line .word-del { background: color-mix(in srgb, var(--c-error) 22%, transparent); }
-.diff-line .word-add { background: color-mix(in srgb, var(--c-ins) 22%, transparent); }
+.diff-line .word-del {
+  background: var(--vscode-diffEditor-removedTextBackground, color-mix(in srgb, var(--c-error) 30%, transparent));
+}
+.diff-line .word-add {
+  background: var(--vscode-diffEditor-insertedTextBackground, color-mix(in srgb, var(--c-ins) 30%, transparent));
+}
 .word-hi { background: var(--c-sel); color: var(--c-sel-fg); }
 
 /* 左右对比（0.2.18 结果预览默认）：一行 = 左旧右新两格；单侧无行补斜纹空格子 */

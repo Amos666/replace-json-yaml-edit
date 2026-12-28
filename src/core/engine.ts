@@ -7,6 +7,7 @@ import { planText } from './textAdapter.ts';
 import { detectConflicts, mergePatches } from './merge.ts';
 import { resolveInstructions, usesExprFeatures } from './expression.ts';
 import { parseYqSubset } from './yqExpr.ts';
+import { parseSedScript } from './sedDialect.ts';
 import * as jsonc from 'jsonc-parser';
 import { parseAllDocuments } from 'yaml';
 
@@ -38,11 +39,16 @@ export function planFile(
   opts: PlanOptions = {},
 ): FileChangePlan {
   // 0.2.7 P3 F13：把 yq 子集脚本指令展开为普通指令（纯 core，UI 只送文本）
+  // 0.2.21：sed 脚本镜像同理展开为普通文本指令
   const expanded: Instruction[] = [];
   const yqErrors: string[] = [];
   for (const ins of instructions) {
     if (ins.yqScript && ins.engine === 'structured') {
       const r = parseYqSubset(ins.yqScript);
+      expanded.push(...r.instructions);
+      yqErrors.push(...r.errors);
+    } else if (ins.sedScript && ins.engine === 'text') {
+      const r = parseSedScript(ins.sedScript);
       expanded.push(...r.instructions);
       yqErrors.push(...r.errors);
     } else expanded.push(ins);

@@ -2,8 +2,10 @@
 export * from './types.ts';
 export { parsePath, compilePath, pathToString } from './pathLang.ts';
 export type { PathToken } from './pathLang.ts';
-export { parseSed } from './sedDialect.ts';
-export type { SedParseResult } from './sedDialect.ts';
+export {
+  parseSed, parseSedScript, sedRhsToJs, jsRhsToSed, sedToLiteral, instructionsToSed,
+} from './sedDialect.ts';
+export type { SedParseResult, SedScriptResult, SedGenResult } from './sedDialect.ts';
 export {
   matchScope,
   candidateExtensions,

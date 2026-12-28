@@ -34,28 +34,100 @@ function countGroup(id, label, n, ico, cls) {
     '</div></div>';
 }
 
-/* ── 0.2.18 diff 渲染：统一（原文/审阅卡）与左右对比（结果预览默认）两种布局 ── */
+/* ── 0.2.20 diff 渲染：统一（原文/审阅卡）与左右对比（结果预览默认）两种布局 ── */
 
-/** 相邻 del/add 对做公共前后缀，只高亮真正变化的 token（按行对象记录）。 */
-function computeWordHi(shown) {
-  const wordHi = new Map();
-  for (let i = 0; i + 1 < shown.length; i += 1) {
-    const a = shown[i], b = shown[i + 1];
-    if (a.kind === 'remove' && b.kind === 'add') {
-      const x = a.text, y = b.text;
-      let p = 0; while (p < x.length && p < y.length && x[p] === y[p]) p += 1;
-      let sf = 0; while (sf < x.length - p && sf < y.length - p && x[x.length - 1 - sf] === y[y.length - 1 - sf]) sf += 1;
-      wordHi.set(a, [p, x.length - sf]);
-      wordHi.set(b, [p, y.length - sf]);
+/** 中段字符 LCS：返回两侧「变更区间」列表与匹配长度（对齐 VS Code 行内 diff 算法）。 */
+function lcsRuns(mx, my) {
+  const n = mx.length, m = my.length, w = m + 1;
+  const dp = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const row = i * w, next = row + w;
+    for (let j = m - 1; j >= 0; j -= 1) {
+      dp[row + j] = mx[i] === my[j] ? dp[next + j + 1] + 1 : Math.max(dp[next + j], dp[row + j + 1]);
     }
   }
-  return wordHi;
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (mx[i] === my[j]) { ops.push(1); i += 1; j += 1; }
+    else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) { ops.push(-1); i += 1; }
+    else { ops.push(2); j += 1; }
+  }
+  while (i < n) { ops.push(-1); i += 1; }
+  while (j < m) { ops.push(2); j += 1; }
+  const del = [], add = [];
+  let lcs = 0, ix = 0, jy = 0;
+  for (const op of ops) {
+    if (op === 1) { lcs += 1; ix += 1; jy += 1; continue; }
+    const arr = op === -1 ? del : add;
+    const at = op === -1 ? ix : jy;
+    const last = arr[arr.length - 1];
+    if (last && last[1] === at) last[1] = at + 1; else arr.push([at, at + 1]);
+    if (op === -1) ix += 1; else jy += 1;
+  }
+  return { del: del, add: add, lcs: lcs };
 }
 
-function lineTextHtml(l, hi) {
-  if (hi && hi[1] > hi[0]) {
+/** 相邻 del/add 配对行内做字符级 diff（git 提交同款高亮）：
+ * 公共前后缀裁剪 → 中段 LCS 得到若干变更区间；纯插入/纯删除只标新增/删除侧；
+ * 几乎整行重写（相似度过低）不给行内高亮，只留整行底色 —— 与 VS Code 一致。 */
+function charChangeRuns(x, y) {
+  const minLen = Math.min(x.length, y.length);
+  let p = 0;
+  while (p < minLen && x[p] === y[p]) p += 1;
+  let sf = 0;
+  while (sf < x.length - p && sf < y.length - p && x[x.length - 1 - sf] === y[y.length - 1 - sf]) sf += 1;
+  const mx = x.slice(p, x.length - sf);
+  const my = y.slice(p, y.length - sf);
+  if (!mx.length) return my.length ? { del: [], add: [[p, p + my.length]] } : { del: [], add: [] };
+  if (!my.length) return { del: [[p, p + mx.length]], add: [] };
+  const wide = Math.max(mx.length, my.length);
+  let runs;
+  if (mx.length * my.length <= 500000) runs = lcsRuns(mx, my);
+  else runs = { del: [[0, mx.length]], add: [[0, my.length]], lcs: 0 };
+  if (wide > 12 && runs.lcs * 3 < wide) return { del: [], add: [] };
+  const shift = function (list) {
+    return list.map(function (r) { return [p + r[0], p + r[1]]; });
+  };
+  return { del: shift(runs.del), add: shift(runs.add) };
+}
+
+/** 连续 remove/add 块按序号配对（remove[i] ↔ add[i]，VS Code/git 同款），
+ * 纯插入/纯删除行不配对。返回 Map<行对象, Array<[start, end]>>。 */
+function computeWordRuns(shown) {
+  const isChange = function (l) { return l.kind === 'remove' || l.kind === 'add'; };
+  const runs = new Map();
+  let i = 0;
+  while (i < shown.length) {
+    if (!isChange(shown[i])) { i += 1; continue; }
+    const dels = [], adds = [];
+    while (i < shown.length && isChange(shown[i])) {
+      (shown[i].kind === 'remove' ? dels : adds).push(shown[i]);
+      i += 1;
+    }
+    const n = Math.min(dels.length, adds.length);
+    for (let k = 0; k < n; k += 1) {
+      const r = charChangeRuns(dels[k].text, adds[k].text);
+      if (r.del.length) runs.set(dels[k], r.del);
+      if (r.add.length) runs.set(adds[k], r.add);
+    }
+  }
+  return runs;
+}
+
+function lineTextHtml(l, runs) {
+  if (runs && runs.length) {
     const wc = l.kind === 'remove' ? 'word-del' : (l.kind === 'add' ? 'word-add' : 'word-hi');
-    return esc(l.text.slice(0, hi[0])) + '<mark class="' + wc + '">' + esc(l.text.slice(hi[0], hi[1])) + '</mark>' + esc(l.text.slice(hi[1]));
+    let html = '';
+    let pos = 0;
+    for (let k = 0; k < runs.length; k += 1) {
+      const s = runs[k][0], e = runs[k][1];
+      if (s > pos) html += esc(l.text.slice(pos, s));
+      html += '<mark class="' + wc + '">' + esc(l.text.slice(s, e)) + '</mark>';
+      pos = e;
+    }
+    if (pos < l.text.length) html += esc(l.text.slice(pos));
+    return html;
   }
   return esc(l.text);
 }
@@ -76,14 +148,14 @@ function pathTipHtml(l) {
   return { tip: ' title="' + esc(tip) + '"', copy: copy, cls: ' has-path' };
 }
 
-function diffLineHtml(l, hi, gutterNo, extraCls) {
+function diffLineHtml(l, runs, gutterNo, extraCls) {
   const sign = l.kind === 'remove' ? '−' : (l.kind === 'add' ? '+' : ' ');
   const pt = pathTipHtml(l);
   return '<div class="diff-line ' + (l.kind === 'remove' ? 'del' : (l.kind === 'add' ? 'add' : 'ctx')) + (pt.cls || '') + (extraCls || '') +
     '" role="listitem" aria-label="' + esc(lineAria(l)) + '"' + (l.path ? ' data-path="' + esc(l.path) + '"' : '') + pt.tip + '>' +
     '<span class="gutter" aria-hidden="true">' + esc(gutterNo) + '</span>' +
     '<span class="sign" aria-hidden="true">' + sign + '</span>' +
-    '<span class="text">' + lineTextHtml(l, hi) + '</span>' + pt.copy + '</div>';
+    '<span class="text">' + lineTextHtml(l, runs) + '</span>' + pt.copy + '</div>';
 }
 
 /** 左右对比：相邻 remove/add 配对成一行，ctx 行左右同显，单侧缺行补空格子。 */
@@ -115,23 +187,26 @@ export function renderDiffLines(lines, opts) {
     }).join('\n') + '</pre>';
   }
   const shown = S.diffIgnoreWs
-    ? lines.filter(function (l) { return l.kind !== 'ctx' || l.text.trim() !== ''; })
+    ? lines.filter(function (l) {
+      // 宿主 diff 的上下文行 kind 是 'context'，原文预览本地行是 'ctx' —— 统一按非 remove/add 判断
+      return (l.kind === 'remove' || l.kind === 'add') || l.text.trim() !== '';
+    })
     : lines;
-  const wordHi = computeWordHi(shown);
+  const wordRuns = computeWordRuns(shown);
   if (split) {
     return pairRows(shown).map(function (r) {
       const left = r.left
-        ? diffLineHtml(r.left, wordHi.get(r.left), r.left.oldNo == null ? '' : r.left.oldNo, ' sbs-left')
+        ? diffLineHtml(r.left, wordRuns.get(r.left), r.left.oldNo == null ? '' : r.left.oldNo, ' sbs-left')
         : '<div class="diff-line sbs-empty" aria-hidden="true"></div>';
       const right = r.right
-        ? diffLineHtml(r.right, wordHi.get(r.right), r.right.newNo == null ? '' : r.right.newNo, ' sbs-right')
+        ? diffLineHtml(r.right, wordRuns.get(r.right), r.right.newNo == null ? '' : r.right.newNo, ' sbs-right')
         : '<div class="diff-line sbs-empty" aria-hidden="true"></div>';
       return '<div class="sbs-row">' + left + right + '</div>';
     }).join('');
   }
   return shown.map(function (l) {
     const no = l.oldNo != null ? l.oldNo : l.newNo;
-    return diffLineHtml(l, wordHi.get(l), no == null ? '' : no);
+    return diffLineHtml(l, wordRuns.get(l), no == null ? '' : no);
   }).join('');
 }
 

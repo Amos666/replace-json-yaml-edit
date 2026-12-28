@@ -21,6 +21,10 @@ import {
 } from './structSync';
 
 import {
+  syncSedFromInstructions,
+} from './sedSync';
+
+import {
   debounce,
   timers,
 } from './util';
@@ -30,6 +34,8 @@ import {
 export function commitInstructions(immediate) {
   // 0.2.18 反馈：表单侧编辑后即时重生成表达式镜像（表达式子模式由脚本驱动表单，不回写脚本）
   if (curEngine() === 'structured' && S.insSubMode !== 'expr') syncFromForms();
+  // 0.2.21：字面量侧编辑后即时重生成 sed 脚本镜像（sed 子模式由脚本驱动指令，不回写脚本）
+  if (curEngine() === 'text' && S.textSubMode !== 'sed') syncSedFromInstructions();
   const payload = currentInstructionsPayload();
   const send = function () { post({ type: 'setInstructions', instructions: payload }); };
   if (immediate) { clearTimeout(timers.ins); send(); } else { debounce('ins', 300, send); }
@@ -61,6 +67,7 @@ export function flushPending() {
   if (timers.ins) {
     clearTimeout(timers.ins); timers.ins = undefined;
     if (curEngine() === 'structured' && S.insSubMode !== 'expr') syncFromForms();
+    if (curEngine() === 'text' && S.textSubMode !== 'sed') syncSedFromInstructions();
     post({ type: 'setInstructions', instructions: currentInstructionsPayload() });
   }
   if (timers.filter) { clearTimeout(timers.filter); timers.filter = undefined; post({ type: 'setFilter', raw: S.filter.raw, view: S.view }); }
