@@ -5,6 +5,8 @@ coverage/
 .vscode-test/
 *.vsix
 *.log
+core
+core.*
 npm-debug.log*
 .DS_Store
 Thumbs.db
