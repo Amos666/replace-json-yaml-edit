@@ -371,6 +371,7 @@ export type Uri = UriImpl;
 export type WorkspaceFolder = { uri: UriImpl; name: string; index: number };
 
 export const ViewColumn = { One: 1, Two: 2, Active: -1 };
+export const ConfigurationTarget = { Global: 1, Workspace: 2 };
 
 export const workspace = {
   get workspaceFolders(): WorkspaceFolder[] {
@@ -402,7 +403,14 @@ export const workspace = {
       has(key: string): boolean {
         return `${section ? `${section}.` : ''}${key}` in stubState.config;
       },
-      update(): Promise<void> { return Promise.resolve(); },
+      // 写穿到 stubState.config（带 section 前缀），value === undefined 表示清除。
+      // 0.2.23：排除规则管理通过 update('defaultExclude') 持久化，测试据此断言写入。
+      update(key: string, value?: unknown): Promise<void> {
+        const full = `${section ? `${section}.` : ''}${key}`;
+        if (value === undefined) delete stubState.config[full];
+        else stubState.config[full] = value;
+        return Promise.resolve();
+      },
     };
   },
 
@@ -536,6 +544,6 @@ export const env = {
 
 export default {
   Uri, Position, Range, TextEdit, WorkspaceEdit, RelativePattern,
-  CancellationTokenSource, Disposable, ViewColumn,
+  CancellationTokenSource, Disposable, ViewColumn, ConfigurationTarget,
   workspace, window, commands, env,
 };

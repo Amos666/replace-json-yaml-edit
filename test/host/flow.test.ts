@@ -1074,10 +1074,10 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
   const msg = (type: string, payload: unknown) =>
     w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
 
-  // 顶栏副标题 + 根目录按钮存在
+  // 顶栏副标题存在；0.2.23：根目录按钮已移除（根目录管理在侧栏完成）
   assert.ok(w.document.querySelector('#tb-subtitle'), '应有顶栏副标题');
-  assert.ok(w.document.querySelector('#tb-root-label'), '应有根目录按钮标签');
-  assert.ok(w.document.querySelector('[data-action="pick-directory"].btn-root'), '应有根目录按钮');
+  assert.equal(w.document.querySelector('#tb-root-label'), null, '不应再有根目录按钮标签');
+  assert.equal(w.document.querySelector('.btn-root'), null, '不应再有根目录按钮');
 
   // 注入结构化 instructions + flat（含已选），触发表达式模式
   const exprIns = [{
@@ -1503,8 +1503,8 @@ test('0.2.14 结果预览：无改动显原文，命中指令后显对比', asyn
   dom.window.close();
 });
 
-/* ── 0.2.18 侧栏过滤框「全选过滤项」：勾选当前过滤命中的全部文件 ── */
-test('0.2.18 sidebarSelectFiltered 勾选当前过滤命中的全部文件', async () => {
+/* ── 0.2.18 侧栏过滤框「全选过滤项」：0.2.23 起为切换（再点一次 = 全部取消） ── */
+test('0.2.23 sidebarSelectFiltered 切换：一次全选、再次全部取消', async () => {
   setupFixtures();
   stub.resetStub({ roots: [wsRoot] });
   const ctx = {
@@ -1539,6 +1539,15 @@ test('0.2.18 sidebarSelectFiltered 勾选当前过滤命中的全部文件', asy
   const checked = filesOf(controller.getSidebarNodes())
     .filter((n) => n.checked === true).map((n) => n.path);
   assert.deepEqual(checked, ['aaa/bbbb/xs1.yml', 'aaa/bbbb/xs2.yml'], '过滤 bbb 后全选应只勾选 aaa/bbbb 下文件');
+  assert.equal(controller.areAllFilteredSelected(), true, '全选后 areAllFilteredSelected 应为 true');
+
+  // 0.2.23 切换：再次点击 = 取消全部勾选（原来无响应）
+  controller.sidebarSelectFiltered();
+  await wait(500);
+  const checked2 = filesOf(controller.getSidebarNodes())
+    .filter((n) => n.checked === true).map((n) => n.path);
+  assert.deepEqual(checked2, [], '再次点击全选应取消全部勾选');
+  assert.equal(controller.areAllFilteredSelected(), false, '取消后 areAllFilteredSelected 应为 false');
 
   // 清除过滤后可见其余文件仍未勾选
   controller.sidebarSetFilter('');
@@ -1546,6 +1555,105 @@ test('0.2.18 sidebarSelectFiltered 勾选当前过滤命中的全部文件', asy
   const allChecked = filesOf(controller.getSidebarNodes())
     .filter((n) => n.checked === true).map((n) => n.path);
   assert.ok(!allChecked.some((p) => p.startsWith('config/')), 'config 下文件不应被误勾选');
+});
+
+/* ── 0.2.23 默认排除：. 开头隐藏目录不进树，.env / .gitignore 等隐藏文件保留 ── */
+test('0.2.23 默认排除隐藏目录，保留隐藏文件', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  write(wsRoot, '.hidden/x.yml', 'image: old:v1\n');
+  write(wsRoot, 'sub/.deep/y.yml', 'image: old:v1\n');
+  write(wsRoot, '.gitignore', 'node_modules\n');
+  write(wsRoot, '.env', 'KEY=old:v1\n');
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.sidebarRefresh();
+  const rels = controller.getSidebarFlat().map((f) => f.path);
+  assert.ok(!rels.includes('.hidden/x.yml'), '隐藏目录下的文件应被默认排除');
+  assert.ok(!rels.includes('sub/.deep/y.yml'), '深层隐藏目录也应被排除');
+  assert.ok(rels.includes('.gitignore'), '隐藏文件 .gitignore 应保留（**/.*/** 不匹配无子路径的文件）');
+  assert.ok(rels.includes('.env'), '隐藏文件 .env 应保留');
+});
+
+/* ── 0.2.23 排除规则管理：新增 / 修改 / 删除持久化到 batchReplace.defaultExclude ── */
+test('0.2.23 排除规则管理：新增、修改、删除与非法规则拦截', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  write(wsRoot, 'build/out.yml', 'image: old:v1\n');
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.sidebarRefresh();
+
+  // 默认值（未自定义时）：内置 4 条，含隐藏目录排除
+  assert.deepEqual(
+    controller.getSidebarExcludes(),
+    ['**/node_modules/**', '**/dist/**', '**/out/**', '**/.*/**'],
+    '未自定义时应返回内置默认排除规则',
+  );
+
+  // 新增 → 写入用户设置并重扫生效
+  controller.sidebarAddExclude('**/build/**');
+  await until(
+    () => (stub.stubState.config['batchReplace.defaultExclude'] as string[] | undefined)?.includes('**/build/**') === true,
+    '新规则应写穿到用户设置',
+  );
+  assert.ok(controller.getSidebarExcludes().includes('**/build/**'), '生效清单应含新规则');
+  await until(
+    () => !controller.getSidebarFlat().some((f) => f.path === 'build/out.yml'),
+    '新规则应把 build/ 挡在文件树之外',
+  );
+
+  // 重复新增 → 提示「已存在」，不产生重复项
+  controller.sidebarAddExclude('**/build/**');
+  await wait(80);
+  assert.equal(
+    stub.stubState.infoMessages.filter((m) => m.includes('已存在')).length, 1,
+    '重复规则应提示已存在',
+  );
+  const cfgRules = () => stub.stubState.config['batchReplace.defaultExclude'] as string[];
+  assert.equal(cfgRules().filter((r) => r === '**/build/**').length, 1, '不应重复写入');
+
+  // 修改 → 旧规则被替换
+  controller.sidebarUpdateExclude('**/build/**', '**/build-output/**');
+  await until(
+    () => cfgRules()?.includes('**/build-output/**') === true,
+    '修改后的规则应写入设置',
+  );
+  assert.ok(!cfgRules().includes('**/build/**'), '旧规则应被替换掉');
+
+  // 非法规则（逗号会破坏 {a,b} 括号展开）→ 报错且不落盘
+  const before = [...cfgRules()];
+  stub.stubState.errorMessages.length = 0;
+  controller.sidebarAddExclude('a,b');
+  await wait(80);
+  assert.ok(
+    stub.stubState.errorMessages.some((m) => m.includes('逗号')),
+    '含逗号的规则应报错',
+  );
+  assert.deepEqual(cfgRules(), before, '非法规则不应写入设置');
+
+  // 删除 → 从设置移除并恢复树
+  controller.sidebarRemoveExclude('**/build-output/**');
+  await until(
+    () => cfgRules()?.includes('**/build-output/**') === false,
+    '删除后应从设置移除',
+  );
 });
 
 /* ── 0.2.18 树状目录单子目录链合并显示（aaa/bbbb 不再逐级展开树桩） ── */
@@ -2238,6 +2346,140 @@ test('0.2.13 侧栏根目录下拉：搜索 / 键盘 / 选中 / 取消（jsdom �
   const setRootItem = doc.querySelector('#ctx .mi[data-act="setroot"]') as HTMLElement;
   setRootItem.click();
   assert.deepEqual(lastMsg(), { type: 'setRoot', path: 'config' }, '文件夹菜单应发 setRoot');
+});
+
+/* ── 0.2.23 侧栏排除规则面板：列表 / 新增 / 编辑 / 删除 / 校验 + 全选按钮切换态 ── */
+test('0.2.23 侧栏排除规则面板与全选按钮切换态', async () => {
+  const { fillWebviewTemplate } = await import('../../src/controllers/html.ts');
+  const html = fillWebviewTemplate(
+    { asWebviewUri: (u: unknown) => u, cspSource: 'https://test/' } as never,
+    stub.Uri.file(repoRoot) as never,
+    fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8'),
+    'sidebar',
+  );
+  const sidebarScript = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8');
+
+  const posted: AnyMsg[] = [];
+  const dom = new JSDOM(html, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+        postMessage: (m: AnyMsg) => { posted.push(m); },
+      });
+    },
+  });
+  const w = dom.window as unknown as JSDOM['window'] & { MessageEvent: typeof MessageEvent };
+  w.eval(sidebarScript);
+  const doc = w.document;
+  const q = (sel: string) => doc.querySelector(sel);
+  const lastMsg = () => posted.at(-1) as AnyMsg;
+  const xItems = () => [...doc.querySelectorAll('#exclude-list .x-item')] as HTMLElement[];
+
+  // 宿主下发渲染数据：两条规则 + 过滤命中未全选
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render',
+      nodes: [],
+      scopeText: '根目录 工作区根目录 · 已选 0/0 个文件',
+      filterText: 'bbb',
+      rootName: '工作区根目录',
+      roots: { current: null, workspace: null, recents: [] },
+      excludes: ['**/node_modules/**', '**/dist/**'],
+      allFilteredSelected: false,
+    },
+  }));
+
+  // 全选按钮初始态：check-all 图标 + 「全选」提示
+  assert.ok(q('#filter-select-all .codicon-check-all'), '未全选时应显示 check-all 图标');
+  assert.equal(
+    q('#filter-select-all')?.getAttribute('title'), '全选过滤命中的文件',
+    '未全选时提示应为全选',
+  );
+
+  // 打开排除规则面板
+  (q('#btn-exclude') as HTMLElement).click();
+  assert.ok(q('#exclude-dd')?.classList.contains('on'), '点击排除按钮应展开面板');
+  assert.equal(q('#btn-exclude')?.getAttribute('aria-expanded'), 'true', '按钮 aria-expanded 应同步');
+  assert.equal(xItems().length, 2, '应渲染 2 条规则');
+  assert.match(xItems()[0].textContent ?? '', /node_modules/, '规则文本应回显');
+
+  // 新增规则：上送 addExclude 并本地即时入列
+  const xInput = q('#exclude-input') as HTMLInputElement;
+  xInput.value = '**/build/**';
+  (q('#exclude-add') as HTMLElement).click();
+  assert.deepEqual(
+    { type: lastMsg().type, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'addExclude', rule: '**/build/**' },
+    '添加规则应上送 addExclude',
+  );
+  assert.equal(xItems().length, 3, '本地列表应立即包含新规则');
+
+  // 非法规则（含逗号）→ 本地校验拦截，不上送
+  xInput.value = 'a,b';
+  (q('#exclude-add') as HTMLElement).click();
+  assert.match(q('#exclude-msg')?.textContent ?? '', /逗号|花括号/, '非法规则应提示错误');
+  assert.equal(xItems().length, 3, '非法规则不应入列');
+
+  // 空规则 → 拦截
+  xInput.value = '  ';
+  (q('#exclude-add') as HTMLElement).click();
+  assert.match(q('#exclude-msg')?.textContent ?? '', /不能为空/, '空规则应提示错误');
+
+  // 编辑第一条：进入编辑态 → 修改 → 确认上送 updateExclude
+  (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
+  const editRow = doc.querySelector('#exclude-list .x-item.editing') as HTMLElement;
+  assert.ok(editRow, '点编辑应进入编辑态');
+  const editInput = editRow.querySelector('.x-edit-input') as HTMLInputElement;
+  assert.equal(editInput.value, '**/node_modules/**', '编辑框应回填原规则');
+  editInput.value = '**/node_modules2/**';
+  (editRow.querySelector('.x-ok') as HTMLElement).click();
+  assert.deepEqual(
+    { type: lastMsg().type, old: (lastMsg() as { old?: string }).old, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'updateExclude', old: '**/node_modules/**', rule: '**/node_modules2/**' },
+    '确认应上送 updateExclude（old + 新规则）',
+  );
+
+  // 取消编辑不发送消息
+  (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
+  (doc.querySelector('#exclude-list .x-item.editing .x-cancel') as HTMLElement).click();
+  assert.ok(!doc.querySelector('#exclude-list .x-item.editing'), '取消后退出编辑态');
+
+  // 删除第二条规则 → removeExclude
+  (xItems()[1].querySelector('.x-del') as HTMLElement).click();
+  assert.deepEqual(
+    { type: lastMsg().type, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'removeExclude', rule: '**/dist/**' },
+    '删除应上送 removeExclude',
+  );
+
+  // esc 关闭面板；点外部关闭
+  xInput.value = '';
+  (xInput as HTMLElement).dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.ok(!q('#exclude-dd')?.classList.contains('on'), 'esc 应关闭面板');
+  (q('#btn-exclude') as HTMLElement).click();
+  (q('#side-tree') as HTMLElement).click();
+  assert.ok(!q('#exclude-dd')?.classList.contains('on'), '点面板外部应关闭');
+
+  // 宿主下发「已全选」→ 按钮切换为 clear-all + 取消提示
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render',
+      nodes: [],
+      scopeText: '',
+      filterText: 'bbb',
+      rootName: '工作区根目录',
+      roots: { current: null, workspace: null, recents: [] },
+      excludes: [],
+      allFilteredSelected: true,
+    },
+  }));
+  assert.ok(q('#filter-select-all .codicon-clear-all'), '已全选时应显示 clear-all 图标');
+  assert.equal(
+    q('#filter-select-all')?.getAttribute('title'), '取消全选过滤命中',
+    '已全选时提示应为取消全选',
+  );
+  dom.window.close();
 });
 
 /* ── 0.2.16 视觉对齐 VS Code 原生工作台：颜色 / 图标 / CSP 硬约束回归 ── */

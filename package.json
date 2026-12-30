@@ -221,12 +221,11 @@
           },
           "default": [
             "**/node_modules/**",
-            "**/.git/**",
             "**/dist/**",
             "**/out/**",
-            "**/.vscode-test/**"
+            "**/.*/**"
           ],
-          "description": "Glob patterns excluded from the workspace file scan."
+          "description": "Glob patterns excluded from the workspace file scan. The default also excludes dot-prefixed hidden folders (and their contents), while hidden files like .env stay editable."
         },
         "batchReplace.maxFiles": {
           "type": "number",

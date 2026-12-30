@@ -588,8 +588,6 @@ input.tag-new {
 .plug-title-text { min-width: 0; }
 .ph-title { font-size: 1.05em; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-sub { color: var(--c-muted); font-size: 0.84em; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btn-root { border-color: var(--c-wborder); }
-.btn-root b { font-weight: 600; }
 
 .mode-tabs {
   display: flex; align-items: flex-end; gap: var(--sp-2);

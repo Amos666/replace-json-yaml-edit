@@ -32,12 +32,33 @@
   <div class="side-scope" id="side-scope" aria-live="polite"></div>
   <div class="filter-bar">
     <input class="filter-input" id="filter-input" type="text" spellcheck="false" placeholder="路径 / 扩展名 / 关键词，! 排除" data-i18n-placeholder="路径 / 扩展名 / 关键词，! 排除" aria-label="过滤文件" data-i18n-aria="过滤文件">
+    <button type="button" class="filter-exclude" id="btn-exclude" title="排除规则" data-i18n-title="排除规则" aria-label="排除规则" data-i18n-aria="排除规则" aria-haspopup="dialog" aria-expanded="false">
+      <span class="codicon codicon-filter" aria-hidden="true"></span>
+    </button>
     <button type="button" class="filter-all" id="filter-select-all" title="全选过滤命中的文件" data-i18n-title="全选过滤命中的文件" aria-label="全选过滤命中的文件" data-i18n-aria="全选过滤命中的文件" disabled>
       <span class="codicon codicon-check-all" aria-hidden="true"></span>
     </button>
     <button type="button" class="filter-clear" id="filter-clear" title="清除过滤" data-i18n-title="清除过滤" aria-label="清除过滤" data-i18n-aria="清除过滤">
       <span class="codicon codicon-close" aria-hidden="true"></span>
     </button>
+  </div>
+  <div class="xdd" id="exclude-dd" role="dialog" aria-label="排除规则" data-i18n-aria="排除规则">
+    <div class="q-head">
+      <span class="codicon codicon-filter" aria-hidden="true"></span>
+      <span class="q-title" data-i18n="排除规则">排除规则</span>
+      <button type="button" class="filter-clear" id="exclude-close" title="关闭" data-i18n-title="关闭" aria-label="关闭" data-i18n-aria="关闭">
+        <span class="codicon codicon-close" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="x-list" id="exclude-list"></div>
+    <div class="x-add">
+      <input class="q-input" id="exclude-input" type="text" spellcheck="false" placeholder="新增规则，如 **/build/**" data-i18n-placeholder="新增规则，如 **/build/**" aria-label="新增排除规则" data-i18n-aria="新增排除规则">
+      <button type="button" class="filter-clear" id="exclude-add" title="添加规则" data-i18n-title="添加规则" aria-label="添加规则" data-i18n-aria="添加规则">
+        <span class="codicon codicon-add" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="x-msg" id="exclude-msg" role="alert"></div>
+    <div class="q-foot"><span data-i18n="命中的文件不进文件树；.env 等隐藏文件不受影响">命中的文件不进文件树；.env 等隐藏文件不受影响</span></div>
   </div>
   <div class="side-tree" id="side-tree" role="tree" aria-label="文件范围" data-i18n-aria="文件范围"></div>
   <div class="side-note"><span data-i18n="文件夹勾选包含子目录 · 筛选不会移除已选文件。行尾「N 处」为预览命中数">文件夹勾选包含子目录 · 筛选不会移除已选文件。行尾「N 处」为预览命中数</span><span class="side-ver" id="side-ver"></span></div>

@@ -33,7 +33,7 @@ export function readConfig(): HostConfig {
     maxFileSizeMB: c.get<number>('maxFileSizeMB', 5),
     maxFiles: Math.max(100, Math.min(20000, c.get<number>('maxFiles', 5000))),
     defaultExclude: c.get<string[]>('defaultExclude', [
-      '**/node_modules/**', '**/.git/**', '**/dist/**', '**/out/**', '**/.vscode-test/**',
+      '**/node_modules/**', '**/dist/**', '**/out/**', '**/.*/**',
     ]),
   };
 }

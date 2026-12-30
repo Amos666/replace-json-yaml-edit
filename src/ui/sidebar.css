@@ -179,6 +179,57 @@ button { cursor: pointer; }
 }
 .filter-all:hover:not([disabled]) { background: var(--c-hover); color: var(--c-fg); }
 .filter-all[disabled] { opacity: 0.4; cursor: default; }
+.filter-exclude {
+  flex: none; width: var(--row-h); height: var(--row-h);
+  display: grid; place-items: center;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--c-muted);
+}
+.filter-exclude:hover { background: var(--c-hover); color: var(--c-fg); }
+.filter-exclude[aria-expanded="true"] { color: var(--c-fg); }
+
+/* ── 4b. 排除规则下拉（Quick Pick 观感，固定定位对齐 ctx 菜单） ── */
+.xdd {
+  position: fixed; z-index: 70; display: none; flex-direction: column;
+  min-width: 240px; max-width: 320px;
+  background: var(--c-menu-bg); color: var(--c-menu-fg);
+  border: 1px solid var(--c-menu-border); border-radius: var(--radius);
+  box-shadow: var(--c-shadow);
+}
+.xdd.on { display: flex; }
+.xdd .q-head { justify-content: flex-start; gap: 6px; }
+.q-title { flex: 1; min-width: 0; font-weight: 600; font-size: 0.92em; }
+.x-list { max-height: 200px; overflow: auto; padding: 2px 0; }
+.x-item { display: flex; align-items: center; gap: 4px; height: var(--ctl-h); padding: 0 6px; }
+.x-item .codicon { color: var(--c-icon); flex: none; }
+.x-item .x-rule {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.92em;
+}
+.x-item .filter-clear { width: var(--row-h); height: var(--row-h); }
+.x-item .filter-clear:hover { background: var(--c-hover); color: var(--c-fg); }
+.x-item .x-edit-input {
+  flex: 1; min-width: 0; height: var(--row-h); padding: 0 4px;
+  background: var(--c-in-bg); color: var(--c-in-fg);
+  border: 1px solid var(--c-in-border); border-radius: var(--radius-sm); outline: none;
+}
+.x-item .x-edit-input:focus { border-color: var(--c-focus); }
+.x-add { display: flex; align-items: center; gap: 4px; padding: 4px 6px 0; }
+.x-add .q-input {
+  flex: 1; min-width: 0; height: var(--ctl-h); padding: 0 4px;
+  background: var(--c-in-bg); color: var(--c-in-fg);
+  border: 1px solid var(--c-in-border); border-radius: var(--radius-sm); outline: none;
+}
+.x-add .q-input::placeholder { color: var(--c-ph); }
+.x-add .q-input:focus { border-color: var(--c-focus); }
+.x-add .filter-clear { width: var(--ctl-h); height: var(--ctl-h); }
+.x-add .filter-clear:hover { background: var(--c-hover); color: var(--c-fg); }
+.x-msg {
+  display: none; padding: 2px 10px;
+  font-size: 0.85em; color: var(--c-error);
+}
+.x-msg.on { display: block; }
+.xdd .q-foot { border-top: 1px solid var(--c-border); margin-top: 4px; }
 
 /* ── 5. 范围摘要 / 注脚 ──────────────────────────────────── */
 .side-scope {
@@ -276,6 +327,8 @@ body.vscode-high-contrast .root-dd,
 body.vscode-high-contrast-light .root-dd,
 body.vscode-high-contrast .ctx,
 body.vscode-high-contrast-light .ctx,
+body.vscode-high-contrast .xdd,
+body.vscode-high-contrast-light .xdd,
 body.vscode-high-contrast .filter-input,
 body.vscode-high-contrast-light .filter-input,
 body.vscode-high-contrast .root-pick,
@@ -291,7 +344,9 @@ body.vscode-high-contrast-light .tree-row.disabled { color: var(--c-disabled); }
 body.vscode-high-contrast .root-dd,
 body.vscode-high-contrast-light .root-dd,
 body.vscode-high-contrast .ctx,
-body.vscode-high-contrast-light .ctx { box-shadow: none; }
+body.vscode-high-contrast-light .ctx,
+body.vscode-high-contrast .xdd,
+body.vscode-high-contrast-light .xdd { box-shadow: none; }
 
 /* 亮色主题：焦点条在浅底上保持可见（沿用 focusBorder，无需额外色） */
 body.vscode-light .tree-row.cur { box-shadow: inset 2px 0 0 var(--c-focus); }

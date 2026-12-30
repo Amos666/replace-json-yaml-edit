@@ -11,7 +11,7 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import {
-  applyBatch, clearOverrides, extOf, matchTreeFilter, parseTreeFilter, pathToString,
+  applyBatch, clearOverrides, effectiveFiles, extOf, matchTreeFilter, parseTreeFilter, pathToString,
   resetToGlob, reviewQueue, reviewStep, setSelected,
 } from '../core/index.ts';
 import type { FileScope, Instruction } from '../core/types.ts';
@@ -241,12 +241,23 @@ export class PanelController {
       .map((f) => f.uri);
     this.onSelectFolder(checked, uris);
   }
-  /** 侧栏过滤框旁「全选过滤项」→ 勾选当前过滤命中的全部文件（面板批量操作同语义）。 */
+  /**
+   * 0.2.23：侧栏过滤框旁「全选过滤项」= 切换：命中项未全选 → 全选；已全选 → 全部取消。
+   * 以 effectiveFiles（权威勾选集）判断当前态，不依赖可能滞后的 flat.checked。
+   */
   sidebarSelectFiltered(): void {
-    const uris = this.state.flat
-      .filter((f) => matchTreeFilter(f.path, this.state.filter))
-      .map((f) => f.uri);
-    if (uris.length) this.onSelectFolder(true, uris);
+    const hits = this.state.allRelPaths.filter((p) => matchTreeFilter(p, this.state.filter));
+    if (!hits.length) return;
+    const selectedRel = new Set(effectiveFiles(this.state.allRelPaths, this.state.selection));
+    const target = !hits.every((p) => selectedRel.has(p));
+    this.onSelectFolder(target, hits.map((p) => this.uriOf(p)));
+  }
+  /** 侧栏按钮态：过滤命中是否已全部勾选（驱动全选/取消全选图标与提示）。 */
+  areAllFilteredSelected(): boolean {
+    const hits = this.state.allRelPaths.filter((p) => matchTreeFilter(p, this.state.filter));
+    if (!hits.length) return false;
+    const selectedRel = new Set(effectiveFiles(this.state.allRelPaths, this.state.selection));
+    return hits.every((p) => selectedRel.has(p));
   }
   /** 侧栏根目录操作 → 复用既有根目录 handler。 */
   sidebarChooseRoot(): Promise<void> {
@@ -348,6 +359,64 @@ export class PanelController {
   }
   /** 侧栏读取当前过滤串（用于输入框回显与 message 展示）。 */
   getSidebarFilterText(): string { return this.state.filter.raw || ''; }
+
+  /* ── 0.2.23：侧栏排除规则管理（持久化到 batchReplace.defaultExclude 用户设置） ── */
+
+  /** 当前生效的排除规则（默认值 + 用户自定义合并后的结果）。 */
+  getSidebarExcludes(): string[] {
+    return readConfig().defaultExclude.slice();
+  }
+
+  /** 规则校验：refreshFileList 把规则按逗号拼进一个 {a,b} 括号展开，含逗号/花括号会破坏展开。 */
+  private validateExcludeRule(rule: string): string | null {
+    const r = rule.trim();
+    if (!r) return ht('排除规则不能为空');
+    if (r.includes(',') || r.includes('{') || r.includes('}')) {
+      return ht('排除规则不能包含逗号或花括号，多个扩展名请拆成多条规则');
+    }
+    return null;
+  }
+
+  private async updateExcludeRules(rules: string[]): Promise<void> {
+    await vscode.workspace.getConfiguration('batchReplace').update(
+      'defaultExclude', rules, vscode.ConfigurationTarget.Global,
+    );
+    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    this.postState(this.state.phase, ht('排除规则已更新'));
+  }
+
+  sidebarAddExclude(rule: string): void {
+    const err = this.validateExcludeRule(rule);
+    if (err) { this.postError(new Error(err)); return; }
+    const rules = this.getSidebarExcludes();
+    const trimmed = rule.trim();
+    if (rules.includes(trimmed)) {
+      void vscode.window.showInformationMessage(ht('排除规则已存在：{rule}', { rule: trimmed }));
+      return;
+    }
+    rules.push(trimmed);
+    void this.updateExcludeRules(rules);
+  }
+
+  sidebarUpdateExclude(oldRule: string, rule: string): void {
+    const err = this.validateExcludeRule(rule);
+    if (err) { this.postError(new Error(err)); return; }
+    const rules = this.getSidebarExcludes();
+    const idx = rules.indexOf(oldRule);
+    if (idx < 0) { this.postError(new Error(ht('排除规则不存在：{rule}', { rule: oldRule }))); return; }
+    const trimmed = rule.trim();
+    if (rules.includes(trimmed) && trimmed !== oldRule) {
+      void vscode.window.showInformationMessage(ht('排除规则已存在：{rule}', { rule: trimmed }));
+      return;
+    }
+    rules[idx] = trimmed;
+    void this.updateExcludeRules(rules);
+  }
+
+  sidebarRemoveExclude(rule: string): void {
+    const rules = this.getSidebarExcludes().filter((r) => r !== rule);
+    void this.updateExcludeRules(rules);
+  }
 
   /**
    * 0.2.16：主题 / 字体设置变化 → 通知 Webview 重绘。
