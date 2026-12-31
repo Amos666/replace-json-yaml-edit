@@ -2612,9 +2612,14 @@ test('0.2.13 侧栏根目录下拉：搜索 / 键盘 / 选中 / 取消（jsdom �
   assert.deepEqual(lastMsg(), { type: 'setRoot', path: '/tmp/other-root' }, '回车/点击应发 setRoot');
   assert.ok(!q('#root-dd')?.classList.contains('on'), '选中后下拉应关闭');
 
-  // 键盘：↑↓ 移动 + ↵ 确认 + esc 取消
+  // 0.2.28：右侧更换图标 → 直接发 chooseRoot（系统文件夹选择器），不展开下拉
   (q('#btn-root-alt') as HTMLElement).click();
-  assert.ok(q('#root-dd')?.classList.contains('on'), '更换按钮也应展开下拉');
+  assert.deepEqual(lastMsg(), { type: 'chooseRoot', path: undefined }, '右侧更换图标应直接发 chooseRoot');
+  assert.ok(!q('#root-dd')?.classList.contains('on'), '右侧更换图标不应展开下拉');
+
+  // 键盘：↑↓ 移动 + ↵ 确认 + esc 取消（由名称按钮展开下拉）
+  (q('#btn-root') as HTMLElement).click();
+  assert.ok(q('#root-dd')?.classList.contains('on'), '名称按钮应展开下拉');
   input.value = '';
   fire(input, 'input');
   assert.ok(items()[0].classList.contains('on'), '初始高亮在首项');

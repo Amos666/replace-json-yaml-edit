@@ -284,7 +284,12 @@
   });
   function toggleDd(e) { e.stopPropagation(); if (dd.classList.contains('on')) closeDd(); else openDd(); }
   $('btn-root').addEventListener('click', toggleDd);
-  $('btn-root-alt').addEventListener('click', toggleDd);
+  /* 0.2.28：右侧更换图标 = 直接打开系统文件夹选择器（同「选择其他文件夹」），
+     不再展开下拉；下拉（搜索 / 最近 / 新建文件夹）仍由根目录名称按钮承担。 */
+  $('btn-root-alt').addEventListener('click', function (e) {
+    e.stopPropagation();
+    post('chooseRoot');
+  });
   document.addEventListener('click', function (e) {
     if (dd.classList.contains('on') && !(e.target.closest && e.target.closest('.root-wrap'))) closeDd();
   });
