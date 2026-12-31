@@ -321,7 +321,12 @@
       el.setAttribute('title', tr(zh));
       el.setAttribute('aria-label', tr(zh));
     };
-    sec.setAddBtn = function (zh) { sec.setBtn($(cfg.addId), zh); };
+    sec.setAddBtn = function (zh) {
+      var b = $(cfg.addId);
+      sec.setBtn(b, zh);
+      /* 0.2.25 反馈：编辑态确认按钮用「修改」铅笔图标，只有新增态才是加号 */
+      b.innerHTML = ico(sec.editing ? 'edit' : 'add');
+    };
     sec.setPlaceholder = function (zh) {
       sec.input.setAttribute('data-i18n-placeholder', zh);
       sec.input.setAttribute('placeholder', tr(zh));

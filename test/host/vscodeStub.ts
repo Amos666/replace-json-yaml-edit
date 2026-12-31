@@ -453,9 +453,9 @@ export const workspace = {
       const buf = fs.readFileSync(p);
       return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
     },
-    async stat(uri: UriImpl): Promise<{ size: number; type: string }> {
+    async stat(uri: UriImpl): Promise<{ size: number; type: string; mtime: number }> {
       const st = fs.statSync(uri.fsPath);
-      return { size: st.size, type: st.isDirectory() ? 'Directory' : 'File' };
+      return { size: st.size, type: st.isDirectory() ? 'Directory' : 'File', mtime: st.mtimeMs };
     },
     async writeFile(uri: UriImpl, content: Uint8Array): Promise<void> {
       fs.writeFileSync(uri.fsPath, content);

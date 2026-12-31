@@ -2689,6 +2689,7 @@ test('0.2.23 侧栏排除规则面板与全选按钮切换态', async () => {
   assert.ok(xItems()[0].classList.contains('on'), '编辑中的规则行应高亮');
   assert.equal(xInput.getAttribute('placeholder'), '修改规则，↵ 保存，esc 取消', '编辑态提示应切换');
   assert.equal(q('#exclude-add')?.getAttribute('title'), '保存修改', '确认按钮应切为保存');
+  assert.ok(q('#exclude-add .codicon-edit'), '编辑态确认按钮应为修改图标（非加号）');
   xInput.value = '**/node_modules2/**';
   (q('#exclude-add') as HTMLElement).click();
   assert.deepEqual(
@@ -2698,6 +2699,7 @@ test('0.2.23 侧栏排除规则面板与全选按钮切换态', async () => {
   );
   assert.equal(xInput.value, '', '保存后输入框应清空并回到新增态');
   assert.equal(q('#exclude-add')?.getAttribute('title'), '添加规则', '确认按钮应切回添加');
+  assert.ok(q('#exclude-add .codicon-add'), '新增态确认按钮应为加号图标');
 
   // ↵ 保存编辑、esc 取消编辑（编辑态键位）
   (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
@@ -2831,10 +2833,11 @@ test('0.2.25 侧栏只显示规则面板：双区块独立管理、校验互不�
   (q('#include-add') as HTMLElement).click();
   assert.match(q('#include-msg')?.textContent ?? '', /已存在/, '重复只显示规则应提示已存在');
 
-  // 编辑只显示规则：回填本区块输入框，↵ 保存 → updateInclude
+  // 编辑只显示规则：回填本区块输入框，↵ 保存 → updateInclude；确认按钮图标随态切换
   (iItems()[0].querySelector('.x-edit') as HTMLElement).click();
   assert.equal(iInput.value, '*.json', '点编辑应把规则回填到只显示输入框');
   assert.ok(iItems()[0].classList.contains('on'), '编辑中的只显示规则行应高亮');
+  assert.ok(q('#include-add .codicon-edit'), '编辑态确认按钮应为修改图标（非加号）');
   iInput.value = '*.jsonc';
   iInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   assert.deepEqual(
@@ -2842,6 +2845,7 @@ test('0.2.25 侧栏只显示规则面板：双区块独立管理、校验互不�
     { type: 'updateInclude', old: '*.json', rule: '*.jsonc' },
     '编辑态按 ↵ 应上送 updateInclude',
   );
+  assert.ok(q('#include-add .codicon-add'), '保存后确认按钮应切回加号图标');
 
   // 宿主渲染移除正在编辑的只显示规则 → 编辑态退出，排除区块编辑态不受影响
   (iItems()[0].querySelector('.x-edit') as HTMLElement).click();
@@ -2944,6 +2948,36 @@ test('0.2.25 侧栏树全展开/全折叠切换按钮', async () => {
   (q('#btn-tree-fold') as HTMLElement).click();
   assert.equal(dirRows().length, 2, '点按钮应全展开（含手动折叠的目录）');
   dom.window.close();
+});
+
+/* ── 0.2.25 webview 资源缓存穿透：同版本重装不再回放旧 JS/CSS（只显示规则「加了没反应」的根因） ── */
+test('0.2.25 webview 资源地址带 mtime 缓存穿透参数', async () => {
+  const { fillWebviewTemplate, buildWebviewHtml } = await import('../../src/controllers/html.ts');
+  const template = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8');
+  const webview = { asWebviewUri: (u: unknown) => u, cspSource: 'https://test/' } as never;
+
+  // 不传 ver → 行为不变（资源地址无 v= 查询参数；nonce 的 base64 可能撞上 v=，只查资源行）
+  const plain = fillWebviewTemplate(webview, stub.Uri.file(repoRoot) as never, template, 'sidebar');
+  assert.match(plain, /sidebar\.js/, '应包含脚本地址');
+  assert.ok(
+    !/sidebar\.js\?/.test(plain) && !/sidebar\.css\?/.test(plain) && !/codicon\.css\?/.test(plain),
+    '未传 ver 时资源地址不应带查询参数',
+  );
+
+  // 传 ver → JS / CSS / codicon 三个资源地址都带 v=
+  const withVer = fillWebviewTemplate(webview, stub.Uri.file(repoRoot) as never, template, 'sidebar', '111-222-333');
+  assert.match(withVer, /sidebar\.js\?v=111-222-333/, 'JS 地址应带 v=');
+  assert.match(withVer, /sidebar\.css\?v=111-222-333/, 'CSS 地址应带 v=');
+  assert.match(withVer, /codicon\.css\?v=111-222-333/, 'codicon 地址应带 v=');
+
+  // buildWebviewHtml（走 stub fs）→ 资源地址自动带 mtime 版本参数
+  const html = await buildWebviewHtml(
+    { asWebviewUri: (u: unknown) => u, cspSource: 'https://test/' } as never,
+    stub.Uri.file(repoRoot) as never,
+    'sidebar',
+  );
+  assert.match(html, /\?v=\d/, 'buildWebviewHtml 生成的资源地址应带 mtime 版本参数');
+  assert.match(html, /sidebar\.js\?v=/, '侧栏 JS 地址应带版本参数');
 });
 
 /* ── 0.2.16 视觉对齐 VS Code 原生工作台：颜色 / 图标 / CSP 硬约束回归 ── */
