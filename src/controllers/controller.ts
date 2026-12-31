@@ -16,7 +16,7 @@ import {
 } from '../core/index.ts';
 import type { FileScope, Instruction } from '../core/types.ts';
 import type {
-  BatchOp, FlatItem, HostToWebview, ReviewAction, ReviewPayload, TreeNode, WebviewToHost,
+  BatchOp, FlatItem, HostToWebview, ReviewAction, ReviewPayload, TemplateInfo, TreeNode, WebviewToHost,
 } from '../shared/protocol.ts';
 import { applyChanges, restoreSnapshot } from './apply.ts';
 import type { SnapshotEntry } from './apply.ts';
@@ -28,7 +28,7 @@ import {
 } from './scan.ts';
 import { collectPreviewNodes, linePathsOf } from '../core/nodePaths.ts';
 import {
-  applyExpressionSet, buildEquivalentGlob, createInitialState, toInitPayload, toTreePayload,
+  applyExpressionSet, buildEquivalentGlob, createInitialState, normalizeTemplates, toInitPayload, toTreePayload,
 } from './state.ts';
 import { DISPLAY_NAME } from './types.ts';
 import type { HostState, TextCacheEntry } from './types.ts';
@@ -58,6 +58,8 @@ export interface SidebarRoots {
 
 const RECENT_ROOTS_KEY = 'structedit.recentRoots';
 const RECENT_ROOTS_MAX = 8;
+/** 0.2.24 指令模板：宿主持久化（globalState），webview 编辑后整表回写。 */
+const TEMPLATES_KEY = 'structedit.instructionTemplates';
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -117,7 +119,7 @@ export class PanelController {
     await this.context.globalState.update(LOCALE_KEY, this.localePref);
     setLocalePref(this.localePref);
     setHostLocale(resolveLocale(this.localePref, vscode.env.language));
-    this.post({ type: 'init', payload: toInitPayload(this.state) });
+    this.post({ type: 'init', payload: toInitPayload(this.state, this.readTemplates()) });
     await this.sidebarRefresh();
   }
 
@@ -286,6 +288,16 @@ export class PanelController {
       ...this.readRecentRoots().filter((e) => e.path !== dir),
     ].slice(0, RECENT_ROOTS_MAX);
     await this.context.globalState.update(RECENT_ROOTS_KEY, next);
+  }
+
+  /* ── 0.2.24：指令模板（globalState 持久化；webview 是唯一编辑方，整表回写） ── */
+
+  readTemplates(): TemplateInfo[] {
+    return normalizeTemplates(this.context.globalState.get<unknown>(TEMPLATES_KEY));
+  }
+
+  private async onSaveTemplates(list: unknown): Promise<void> {
+    await this.context.globalState.update(TEMPLATES_KEY, normalizeTemplates(list));
   }
 
   /** 下拉候选：当前根目录、工作区根目录（若与当前不同）、最近用过的其它目录。 */
@@ -655,7 +667,7 @@ export class PanelController {
         ? ht('文件数已达到上限 {max}，列表可能不完整；请用筛选条件缩小范围，或在设置中调高 batchReplace.maxFiles。', { max: cfg.maxFiles })
         : undefined;
       if (opts.sendInit) {
-        this.post({ type: 'init', payload: toInitPayload(this.state) });
+        this.post({ type: 'init', payload: toInitPayload(this.state, this.readTemplates()) });
         this.postDiffs();
         if (truncMsg) this.postState('results', truncMsg);
       } else {
@@ -695,7 +707,7 @@ export class PanelController {
           if (client.ready) return;
           client.ready = true;
           // 先同步下发 init / state / undoState，页面立即可渲染（首屏不阻塞）。
-          this.postTo(client, { type: 'init', payload: toInitPayload(this.state) });
+          this.postTo(client, { type: 'init', payload: toInitPayload(this.state, this.readTemplates()) });
           this.postTo(client, {
             type: 'state',
             payload: { phase: 'input', counts: this.state.counts },
@@ -714,6 +726,7 @@ export class PanelController {
         case 'setInstructions': this.onSetInstructions(msg.instructions); break;
         case 'setFilter': this.onSetFilter(msg.raw, msg.view); break;
         case 'setLocale': await this.onSetLocale(msg.locale); break;
+        case 'saveTemplates': await this.onSaveTemplates(msg.templates); break;
         case 'setScope': this.onSetScope(msg.instructionId, msg.scope); break;
         case 'select': this.onSelect(msg.uri, msg.checked); break;
         case 'selectFolder': this.onSelectFolder(msg.checked, msg.visibleUris); break;
@@ -1117,7 +1130,7 @@ export class PanelController {
     const { client, created } = await this.ensureClient();
     await this.waitReady(client);
     await this.doScan({ refreshFiles: true, clearCache: false, sendInit: false });
-    if (!created) this.postTo(client, { type: 'init', payload: toInitPayload(this.state) });
+    if (!created) this.postTo(client, { type: 'init', payload: toInitPayload(this.state, this.readTemplates()) });
   }
 
   async commandOpenPanel(): Promise<void> {

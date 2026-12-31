@@ -130,6 +130,15 @@
     </div>
   </div>
 
+  <!-- ── 0.2.24：指令模板弹框（清单由 views/templates.js 渲染） ── -->
+  <div class="modal-backdrop" id="tpl-modal" hidden>
+    <div class="modal tpl-modal" role="dialog" aria-modal="true" aria-labelledby="tpl-title">
+      <h3 class="modal-title" id="tpl-title" data-i18n="指令模板">指令模板</h3>
+      <div class="modal-body" id="tpl-body"></div>
+      <div class="modal-actions"><button type="button" class="btn btn-primary" data-action="tpl-close" data-i18n="关闭">关闭</button></div>
+    </div>
+  </div>
+
   <!-- ── 双击文件：源文件预览弹框（0.1.2） ────────────────── -->
   <div class="modal-backdrop" id="preview-modal" hidden>
     <div class="modal preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">

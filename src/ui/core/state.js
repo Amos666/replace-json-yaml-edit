@@ -99,6 +99,8 @@ export const S = {
   canUndo: false,                     // 是否存在可回退的上次应用快照
   undoFiles: 0,                       // 可回退的文件数
   localePref: 'auto',                 // 0.2.18 界面语言偏好（auto|zh|en）；宿主是唯一真相，init 下发
+  templates: [],                      // 0.2.24 用户指令模板；宿主 globalState 持久化，init 下发、saveTemplates 回写
+  tplEditId: '',                      // 模板弹框里正在重命名的模板 id（瞬态）
 };
 
 export function persist() {

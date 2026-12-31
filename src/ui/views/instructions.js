@@ -419,7 +419,7 @@ export function renderInstructions() {
       '<button type="button" class="seg-btn" data-action="text-submode" data-mode="literal" aria-pressed="' + (S.textSubMode !== 'sed') + '">' + tr('字面量') + '</button>' +
       '<button type="button" class="seg-btn" data-action="text-submode" data-mode="sed" aria-pressed="' + (S.textSubMode === 'sed') + '">' + tr('sed（高级）') + '</button>' +
       '</div>';
-  // 0.2.8 UI对齐：mode-bar（二级 seg + 语言/适用范围标签 + 载入示例）
+  // 0.2.8 UI对齐：mode-bar（二级 seg + 语言/适用范围标签 + 指令模板）
   const langLabel = eng === 'structured'
     ? 'yq v4 · Mike Farah · YAML + JSON'
     : tr('已选 {n} 个文件（含 .yml / .json）', { n: Array.isArray(S.flat) ? S.flat.filter(function (f) { return f.checked; }).length : 0 });
@@ -439,7 +439,7 @@ export function renderInstructions() {
     syncHtml +
     '<span class="spacer"></span>' +
     '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' ' + tr('添加') + (eng === 'structured' ? (S.insSubMode === 'expr' ? tr('指令') : tr('操作')) : tr('指令')) + '</button>' +
-    '<button type="button" class="btn btn-sm" data-action="load-example">' + ic('symbol-function') + ' ' + tr('载入示例') + '</button>' +
+    '<button type="button" class="btn btn-sm" data-action="show-templates">' + ic('library') + ' ' + tr('指令模板') + '</button>' +
     '</div>';
   if (eng === 'text') {
     if (S.textSubMode === 'sed') {

@@ -67,6 +67,10 @@ import {
   toast,
 } from '../views/widgets';
 
+import {
+  showTemplates,
+} from '../views/templates';
+
 /* ── 消息处理 ───────────────────────────────────────────── */
 
 export function onInit(p) {
@@ -75,6 +79,7 @@ export function onInit(p) {
   if (p.language) setLang(p.language);
   S.localePref = p.locale || 'auto';
   S.title = p.title || S.title;
+  S.templates = Array.isArray(p.templates) ? p.templates : []; // 0.2.24 指令模板（宿主 globalState 下发）
   S.instructions = Array.isArray(p.instructions) ? p.instructions.map(normalizeIns) : [];
   migrateInstructions(); // 0.2.18 反馈：恢复表单 ⇄ 表达式镜像（表单权威，或纯脚本会话解析回表单）
   migrateTextInstructions(); // 0.2.21：恢复字面量 ⇄ sed 脚本镜像（同机制）
@@ -105,6 +110,9 @@ export function onInit(p) {
   // 语言切换后宿主重发 init：若设置浮层正开着，重渲染其内容以刷新语言按钮选中态
   const sm = el('settings-modal');
   if (sm && !sm.hidden) showSettings();
+  // 模板弹框同上：语言切换后重渲染，刷新清单文案
+  const tm = el('tpl-modal');
+  if (tm && !tm.hidden) showTemplates();
   // 面板重开时若恢复了持久化的过滤条件，补发一次 setFilter 触发宿主自动扫描，
   // 否则用户会看到「已恢复条件但树是空的」。
   if (S.filter.raw.trim() || S.filter.rows.length || S.filter.dirs.length) sendFilter(true);

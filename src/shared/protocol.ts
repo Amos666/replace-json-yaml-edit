@@ -136,6 +136,16 @@ export interface ReportPayload {
   details: Array<{ uri: string; path: string; changeCount: number }>;
 }
 
+/** 0.2.24 指令模板：用户保存的常用指令（脚本文本），宿主 globalState 持久化、init 下发。 */
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  engine: 'structured' | 'text';
+  /** 脚本文本：structured = yq v4 子集脚本；text = sed 脚本。 */
+  script: string;
+  ts: number;
+}
+
 export interface InitPayload {
   title: string;
   expressionSetVersion: 3;
@@ -154,6 +164,8 @@ export interface InitPayload {
   phase: Phase;
   /** 扫描根目录（null/缺省 = VS Code 打开的工作区；绝对路径 = 用户选的其它目录）。 */
   scopeRoot?: string | null;
+  /** 0.2.24 指令模板：用户保存的模板清单（内置默认示例不在此列，webview 自带）。 */
+  templates?: TemplateInfo[];
 }
 
 export interface TreePayload {
@@ -226,6 +238,8 @@ export type WebviewToHost =
   | { type: 'copyToClipboard'; text: string }
   /** 0.2.18 i18n：设置浮层切换界面语言，宿主持久化后重发 init。 */
   | { type: 'setLocale'; locale: 'auto' | 'zh' | 'en' }
+  /** 0.2.24 指令模板：webview 是唯一编辑方，把整表（已归一化）回写给宿主持久化。 */
+  | { type: 'saveTemplates'; templates: TemplateInfo[] }
   | { type: 'importExpressionSet' }
   | { type: 'exportExpressionSet'; data: unknown }
   | { type: 'exportReport' }

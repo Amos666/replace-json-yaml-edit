@@ -5,8 +5,9 @@ coverage/
 .vscode-test/
 *.vsix
 *.log
-core
-core.*
+# core 转储（根目录锚定，避免误伤 src/ui/core/ 等源码目录）
+/core
+/core.*
 npm-debug.log*
 .DS_Store
 Thumbs.db

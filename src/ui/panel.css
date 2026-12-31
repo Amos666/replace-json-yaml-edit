@@ -113,11 +113,9 @@
   --c-note-fg: var(--vscode-notifications-foreground, var(--vscode-editor-foreground));
 
   /* 字体与密度：与 VS Code Webview 默认基线一致（editor-font-*，字号用 em 相对缩放）。
-   * 中文字体：editor-font-family 通常不含 CJK 字形，Windows/macOS/Linux 会回退到
-   * 宋体等系统默认衬线，观感突兀。追加社区广泛推荐的中文字体回退链
-   * （Microsoft YaHei UI / PingFang SC / Noto Sans CJK SC 等，按平台命中）。 */
-  --font-ui: var(--vscode-editor-font-family), 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
-  --font-code: var(--vscode-editor-font-family), 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', monospace;
+   * 0.2.25：中文字体改回 VS Code 默认（editor-font-family 本身随主题/用户设置），不再追加中文回退链。 */
+  --font-ui: var(--vscode-editor-font-family);
+  --font-code: var(--vscode-editor-font-family);
   --fs: var(--vscode-editor-font-size);
   --fw: var(--vscode-editor-font-weight);
   --c-icon: var(--vscode-icon-foreground);
@@ -1350,6 +1348,31 @@ input.filter-input { width: 100%; padding-left: 24px; }
 /* 0.2.18 界面语言：三枚小按钮，选中态与分段控件一致 */
 .lang-pick { display: inline-flex; gap: var(--sp-4); }
 .lang-btn[aria-pressed="true"] { background: var(--c-sel); color: var(--c-sel-fg); border-color: var(--c-sel); }
+
+/* 0.2.24 指令模板弹框：清单 + 保存行 */
+.tpl-modal { max-width: 480px; }
+.tpl-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.tpl-item { display: flex; align-items: center; gap: var(--sp-1); min-height: 26px; }
+.tpl-item.editing { border: 1px solid var(--c-focus); border-radius: var(--radius-sm); padding: 2px 4px; }
+.tpl-item.editing #tpl-rename-input { flex: 1 1 auto; min-width: 0; }
+.tpl-name {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px;
+  padding: 3px 6px; border: none; border-radius: var(--radius-sm);
+  background: none; color: var(--c-fg); font: inherit; text-align: left; cursor: pointer;
+}
+.tpl-name:hover { background: var(--c-toolbar-hover); }
+.tpl-name .codicon { flex: none; font-size: 13px; color: var(--c-muted); }
+.tpl-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-tag {
+  flex: none; padding: 0 4px; border: 1px solid var(--c-wborder); border-radius: 3px;
+  color: var(--c-muted); font-size: 0.78em; line-height: 1.4;
+}
+.tpl-actions { display: flex; gap: 2px; visibility: hidden; }
+.tpl-item:hover .tpl-actions, .tpl-item.editing .tpl-actions { visibility: visible; }
+.tpl-empty { margin: var(--sp-2) 0; color: var(--c-muted); font-size: 0.88em; line-height: 1.5; }
+.tpl-save { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-3); }
+.tpl-save input { flex: 1 1 auto; min-width: 0; }
+.tpl-save .btn { flex: none; white-space: nowrap; }
 
 /* toast：不设 display，保留 UA 的 [hidden] 生效 */
 .toast {

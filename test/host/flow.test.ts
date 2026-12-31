@@ -1100,9 +1100,10 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
   assert.ok(w.document.querySelector('#yq-hl'), '应有语法高亮影子层');
   const ta = w.document.querySelector('#yq-input') as HTMLTextAreaElement | null;
   assert.ok(ta && /timeout = 45/.test(ta.value), 'textarea 应含表达式内容');
-  // 语言标签 + 载入示例
+  // 语言标签 + 0.2.24 指令模板按钮（载入示例升级为模板库）
   assert.ok(/yq v4/.test(w.document.body.textContent || ''), '应显示 yq v4 语言标签');
-  assert.ok(w.document.querySelector('[data-action="load-example"]'), '应有载入示例按钮');
+  assert.ok(w.document.querySelector('[data-action="show-templates"]'), '应有指令模板按钮');
+  assert.equal(w.document.querySelector('[data-action="load-example"]'), null, '不应再有载入示例按钮');
   // 约束块
   assert.ok(w.document.querySelector('.constraints'), '应有兼容性与结果约束块');
 
@@ -1298,7 +1299,8 @@ test('文本替换支持多条指令：每条指令一个独立面板，互不�
   dom.window.close();
 });
 
-test('载入示例：结构化 yq 表达式与文本 sed 脚本都填充完整示例', async () => {
+/* ── 0.2.24 指令模板：默认示例（原载入示例）载入回归 + 保存交互 ── */
+test('0.2.24 指令模板：内置默认示例载入 yq / sed（原载入示例回归）', async () => {
   const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as {
@@ -1322,8 +1324,18 @@ test('载入示例：结构化 yq 表达式与文本 sed 脚本都填充完整�
     phase: 'results',
   });
 
-  // 结构化引擎（默认）：载入示例 → 表达式编辑器应填入 yq 示例全文（回归：sample.script 取值错误载入空串）
-  w.eval("document.querySelector('[data-action=\"load-example\"]')?.click();");
+  // 指令为空时保存模板只提示、不发 saveTemplates（有名称、无内容 → 提示空指令）
+  w.eval("document.querySelector('[data-action=\"show-templates\"]')?.click();");
+  await until(() => !(w.document.getElementById('tpl-modal') as HTMLDialogElement | null)?.hidden, '应打开指令模板弹框');
+  assert.ok(w.document.querySelector('[data-action="tpl-load"][data-id="builtin:yq"]'), '结构化引擎应列出内置 yq 默认示例');
+  w.eval("document.getElementById('tpl-name-input').value = '空指令模板';");
+  w.eval("document.querySelector('[data-action=\"tpl-save\"]')?.click();");
+  await wait(30);
+  assert.ok(/没有可保存的内容/.test(w.document.getElementById('toast')?.textContent || ''), '空指令保存应只提示');
+  assert.ok(!posted.some((m) => m.type === 'saveTemplates'), '空指令保存不应回写模板');
+
+  // 结构化引擎（默认）：载入内置示例 → 表达式编辑器应填入 yq 示例全文（回归：原载入示例填充逻辑）
+  w.eval("document.querySelector('[data-action=\"tpl-load\"][data-id=\"builtin:yq\"]')?.click();");
   await until(() => !!w.document.querySelector('#yq-input'), '应切换到表达式并渲染 yq 编辑器');
   assert.equal(
     (w.document.querySelector('#yq-input') as HTMLTextAreaElement).value,
@@ -1340,8 +1352,10 @@ test('载入示例：结构化 yq 表达式与文本 sed 脚本都填充完整�
   w.eval("document.querySelector('[data-action=\"confirm-ok\"]')?.click();");
   await until(() => !!w.document.querySelector('.text-panel'), '应渲染文本面板');
 
-  // 文本引擎：载入示例 → sed 脚本编辑器应填入 sed 示例全文，并解析出替换 + 删除行两条指令
-  w.eval("document.querySelector('[data-action=\"load-example\"]')?.click();");
+  // 文本引擎：载入内置 sed 示例 → sed 脚本编辑器填入全文，并解析出替换 + 删除行两条指令
+  w.eval("document.querySelector('[data-action=\"show-templates\"]')?.click();");
+  await until(() => !!w.document.querySelector('[data-action="tpl-load"][data-id="builtin:sed"]'), '文本引擎应列出内置 sed 默认示例');
+  w.eval("document.querySelector('[data-action=\"tpl-load\"][data-id=\"builtin:sed\"]')?.click();");
   await until(() => !!w.document.querySelector('[data-ins-field="sedScript"]'), '应切换到 sed 子模式渲染脚本编辑器');
   assert.equal(
     (w.document.querySelector('[data-ins-field="sedScript"]') as HTMLTextAreaElement).value,
@@ -1358,6 +1372,92 @@ test('载入示例：结构化 yq 表达式与文本 sed 脚本都填充完整�
   assert.equal(textIns[0].pattern, 'timeout: 30');
   assert.equal(textIns[1].textOp, 'deleteLine');
   assert.equal(textIns[1].pattern, '^#\\s*TODO');
+  dom.window.close();
+});
+
+/* ── 0.2.24 指令模板：保存 / 覆盖确认 / 重命名 / 删除（自定义模板 CRUD） ── */
+test('0.2.24 指令模板：自定义模板保存、覆盖确认、重命名与删除', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window as unknown as {
+    document: Document; MessageEvent: typeof MessageEvent; Event: typeof Event;
+    dispatchEvent: (e: Event) => void; eval: (code: string) => unknown;
+  };
+  const posted: AnyMsg[] = [];
+  (w as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => { posted.push(m as AnyMsg); },
+    getState: () => null, setState: () => {},
+  });
+  w.eval(await bundleWebview());
+  const msg = (type: string, payload: unknown) =>
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type, payload } }));
+
+  msg('init', {
+    title: '批量修改', expressionSetVersion: 3, instructions: [], selection: {},
+    filter: { raw: '', include: [], exclude: [], view: 'tree' },
+    candidateExtensions: 'all', equivalentGlob: [], tree: [], flat: [],
+    counts: { changes: 0, files: 0, warnings: 0, parseErrors: 0, conflicts: 0, scanned: 0, total: 0 },
+    phase: 'results',
+  });
+
+  // 载入内置示例 → 表达式子模式有脚本内容
+  w.eval("document.querySelector('[data-action=\"show-templates\"]')?.click();");
+  await until(() => !(w.document.getElementById('tpl-modal') as HTMLDialogElement | null)?.hidden, '应打开指令模板弹框');
+  w.eval("document.querySelector('[data-action=\"tpl-load\"][data-id=\"builtin:yq\"]')?.click();");
+  await until(() => !!w.document.querySelector('#yq-input'), '应切换到表达式并渲染 yq 编辑器');
+
+  // 保存当前指令为模板
+  w.eval("document.querySelector('[data-action=\"show-templates\"]')?.click();");
+  await until(() => !(w.document.getElementById('tpl-modal') as HTMLDialogElement | null)?.hidden, '模板弹框应再次打开');
+  w.eval("document.getElementById('tpl-name-input').value = '我的模板';");
+  w.eval("document.querySelector('[data-action=\"tpl-save\"]')?.click();");
+  await until(() => posted.some((m) => m.type === 'saveTemplates'), '保存模板应回写 saveTemplates');
+  const first = [...posted].reverse().find((m) => m.type === 'saveTemplates') as AnyMsg & { templates: AnyMsg[] };
+  assert.equal(first.templates.length, 1, '应保存 1 条用户模板');
+  assert.equal(first.templates[0].name, '我的模板');
+  assert.equal(first.templates[0].engine, 'structured');
+  assert.equal(first.templates[0].script, YQ_SAMPLE, '模板应保存当前 yq 脚本全文');
+  // 清单立即出现用户模板行 + 编辑/删除按钮
+  const row = w.document.querySelector('[data-action="tpl-load"][data-id="' + first.templates[0].id + '"]');
+  assert.ok(row, '保存后清单应立即出现该模板');
+  assert.ok(w.document.querySelector('[data-action="tpl-delete"]'), '用户模板应有删除按钮');
+
+  // 同名再保存 → 覆盖确认 → 确认后仍只有 1 条（id 不变，脚本更新）
+  w.eval("document.getElementById('tpl-name-input').value = '我的模板';");
+  w.eval("document.querySelector('[data-action=\"tpl-save\"]')?.click();");
+  await until(
+    () => !(w.document.getElementById('confirm-modal') as HTMLDialogElement | null)?.hidden,
+    '同名保存应弹覆盖确认',
+  );
+  assert.match(w.document.getElementById('confirm-body')?.textContent || '', /已存在/);
+  w.eval("document.querySelector('[data-action=\"confirm-ok\"]')?.click();");
+  await wait(60);
+  const second = [...posted].reverse().find((m) => m.type === 'saveTemplates') as AnyMsg & { templates: AnyMsg[] };
+  assert.equal(second.templates.length, 1, '覆盖后仍应只有 1 条模板');
+  assert.equal(second.templates[0].id, first.templates[0].id, '覆盖应保留原模板 id');
+
+  // 重命名：pencil → 行内输入框 → Enter 提交
+  w.eval("document.querySelector('[data-action=\"tpl-rename\"]')?.click();");
+  await until(() => !!w.document.getElementById('tpl-rename-input'), '应出现重命名输入框');
+  w.eval("document.getElementById('tpl-rename-input').value = '改名后';");
+  w.eval("document.getElementById('tpl-rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));");
+  await wait(60);
+  const third = [...posted].reverse().find((m) => m.type === 'saveTemplates') as AnyMsg & { templates: AnyMsg[] };
+  assert.equal(third.templates.length, 1, '重命名后仍应只有 1 条模板');
+  assert.equal(third.templates[0].name, '改名后', '重命名应生效');
+
+  // 删除：trash → 确认 → 清单只剩内置示例，saveTemplates 回写空表
+  w.eval("document.querySelector('[data-action=\"tpl-delete\"]')?.click();");
+  await until(
+    () => !(w.document.getElementById('confirm-modal') as HTMLDialogElement | null)?.hidden,
+    '删除应弹确认框',
+  );
+  w.eval("document.querySelector('[data-action=\"confirm-ok\"]')?.click();");
+  await wait(60);
+  const fourth = [...posted].reverse().find((m) => m.type === 'saveTemplates') as AnyMsg & { templates: AnyMsg[] };
+  assert.equal(fourth.templates.length, 0, '删除后回写空模板表');
+  assert.equal(w.document.querySelector('[data-action="tpl-delete"]'), null, '清单应不再有用户模板');
+  assert.ok(w.document.querySelector('[data-action="tpl-load"][data-id="builtin:yq"]'), '内置默认示例仍在');
   dom.window.close();
 });
 
@@ -1654,6 +1754,60 @@ test('0.2.23 排除规则管理：新增、修改、删除与非法规则拦截'
     () => cfgRules()?.includes('**/build-output/**') === false,
     '删除后应从设置移除',
   );
+});
+
+/* ── 0.2.24 指令模板：宿主 globalState 持久化、非法项归一化与 init 下发 ── */
+test('0.2.24 指令模板：saveTemplates 持久化、归一化与 init 下发', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  const store = new Map<string, unknown>();
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: {
+      get: (k: string) => store.get(k),
+      update: async (k: string, v: unknown) => { store.set(k, v); },
+    },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+  stub.uiToHost({ type: 'ready' });
+  await wait(50);
+
+  // webview 整表回写：合法 + 非法混排 → 非法项丢弃、空白修剪，只存 1 条
+  stub.uiToHost({ type: 'saveTemplates', templates: [
+    { id: 't1', name: '  批量改超时  ', engine: 'structured', script: '.a.b = 1', ts: 123 },
+    { name: '缺 id', engine: 'structured', script: 'x' },
+    { id: 't2', name: '脚本非串', engine: 'text', script: 42 },
+    { id: 't3', name: '   ', engine: 'text', script: 'x' },
+    { id: 't4', name: '引擎未知', engine: 'json', script: 'x' },
+    'junk',
+  ] });
+  await wait(50);
+  const saved = controller.readTemplates();
+  assert.equal(saved.length, 1, '非法项应被归一化丢弃');
+  assert.equal(saved[0]?.id, 't1');
+  assert.equal(saved[0]?.name, '批量改超时', '名称应去首尾空白');
+  assert.equal(saved[0]?.ts, 123);
+  assert.deepEqual(store.get('structedit.instructionTemplates'), saved, '应持久化到 globalState');
+
+  // init 下发：重发 init 的 payload 应携带归一化后的模板
+  const initsBefore = stub.stubState.hostMessages.filter((m) => m.type === 'init').length;
+  stub.uiToHost({ type: 'setLocale', locale: 'en' });
+  await wait(50);
+  const initMsgs = stub.stubState.hostMessages.filter((m) => m.type === 'init') as Array<{ payload: { templates?: Array<{ id: string }> } }>;
+  assert.ok(initMsgs.length > initsBefore, 'setLocale 应重发 init');
+  const lastInit = initMsgs[initMsgs.length - 1];
+  assert.equal(lastInit?.payload.templates?.[0]?.id, 't1', 'init 应携带模板清单');
+
+  // 全部删除：空表也应回写
+  stub.uiToHost({ type: 'saveTemplates', templates: [] });
+  await wait(50);
+  assert.deepEqual(controller.readTemplates(), [], '空表应持久化为空数组');
 });
 
 /* ── 0.2.18 树状目录单子目录链合并显示（aaa/bbbb 不再逐级展开树桩） ── */

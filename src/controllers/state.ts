@@ -2,7 +2,7 @@
 
 import { createSelection, parseTreeFilter, scopeToGlob, toGlobSummary } from '../core/index.ts';
 import type { Instruction, SelectionState } from '../core/types.ts';
-import type { InitPayload, SerializedSelection, TreePayload } from '../shared/protocol.ts';
+import type { InitPayload, SerializedSelection, TemplateInfo, TreePayload } from '../shared/protocol.ts';
 import { getHostLocale, getLocalePref } from '../shared/i18n.ts';
 import {
   DISPLAY_NAME, EXPRESSION_SET_VERSION,
@@ -115,7 +115,30 @@ export function buildEquivalentGlob(state: HostState): string[] {
   return [...globs];
 }
 
-export function toInitPayload(state: HostState): InitPayload {
+/** 0.2.24 指令模板：归一化（丢弃非法项、截断字段、上限 100 条）。纯逻辑便于测试。 */
+export function normalizeTemplates(raw: unknown): TemplateInfo[] {
+  if (!Array.isArray(raw)) return [];
+  const isEng = (e: unknown): e is TemplateInfo['engine'] => e === 'structured' || e === 'text';
+  const out: TemplateInfo[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') continue;
+    const tp = x as Partial<TemplateInfo>;
+    if (typeof tp.id !== 'string' || !tp.id) continue;
+    if (typeof tp.name !== 'string' || !tp.name.trim()) continue;
+    if (!isEng(tp.engine) || typeof tp.script !== 'string') continue;
+    out.push({
+      id: tp.id.slice(0, 64),
+      name: tp.name.trim().slice(0, 80),
+      engine: tp.engine,
+      script: tp.script.slice(0, 20000),
+      ts: typeof tp.ts === 'number' && tp.ts > 0 ? tp.ts : 0,
+    });
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+export function toInitPayload(state: HostState, templates?: TemplateInfo[]): InitPayload {
   return {
     title: DISPLAY_NAME,
     expressionSetVersion: EXPRESSION_SET_VERSION,
@@ -131,6 +154,7 @@ export function toInitPayload(state: HostState): InitPayload {
     counts: state.counts,
     phase: state.phase,
     scopeRoot: state.scopeRoot,
+    templates,
   };
 }
 

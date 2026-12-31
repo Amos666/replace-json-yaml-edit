@@ -58,12 +58,14 @@ import {
 } from '../../core/sedDialect.ts';
 
 import {
-  YQ_SAMPLE,
-} from '../../shared/sampleYq.ts';
-
-import {
-  SED_SAMPLE,
-} from '../../shared/sampleSed.ts';
+  currentScript,
+  deleteTemplate,
+  findSameName,
+  findTemplate,
+  renameTemplate,
+  saveTemplate,
+  userTemplates,
+} from '../core/templates';
 
 import {
   t as tr,
@@ -113,6 +115,11 @@ import {
   showSettings,
   renderOverview,
 } from '../views/shell';
+
+import {
+  hideTemplates,
+  showTemplates,
+} from '../views/templates';
 
 import {
   findTagInput,
@@ -288,6 +295,66 @@ function switchTextSubmode(toSed) {
   }
 }
 
+/* ── 0.2.24 指令模板：载入 / 保存 / 重命名 ──────────────────── */
+
+/** 载入模板 = 把脚本交给表单 ⇄ 脚本同步（同原「载入示例」语义），有内容时先确认覆盖。 */
+function applyTemplateScript(tpl) {
+  const eng = curEngine();
+  const apply = function () {
+    if (eng === 'text') {
+      // 文本模板：落到 sed 子模式并解析为文本指令（两边一致）
+      S.textSubMode = 'sed'; persist();
+      syncFromSedScript(tpl.script);
+    } else {
+      syncFromScript(tpl.script); // 脚本同步解析回表单指令，两边一致
+      S.insSubMode = 'expr';
+    }
+    commitInstructions(true); renderInstructions(); hideTemplates();
+    toast(tr('已载入模板「{name}」', { name: tpl.name }));
+  };
+  const hasContent = eng === 'text'
+    ? S.instructions.some(function (i) {
+      return i.engine === 'text' && (i.sedScript !== undefined ? String(i.sedScript || '').trim() !== '' : !!(i.pattern || i.litFind));
+    })
+    : S.instructions.some(function (i) { return i.yqScript && i.yqScript.trim(); });
+  if (hasContent) showConfirm(tr('指令模板'), '<p>' + tr('载入模板会覆盖当前表达式 / 替换内容，确定继续？') + '</p>', apply);
+  else apply();
+}
+
+/** 保存当前指令为模板：同名（同引擎）时先确认覆盖；名称为空 / 指令为空只提示不保存。 */
+function saveTplFromInput() {
+  const input = el('tpl-name-input');
+  const name = input ? input.value.trim() : '';
+  if (!name) { toast(tr('请输入模板名称')); return; }
+  const script = currentScript();
+  if (!script.trim()) { toast(tr('当前指令为空，没有可保存的内容')); return; }
+  const eng = curEngine();
+  const existing = findSameName(eng, name);
+  const doSave = function () {
+    saveTemplate(name, eng, script);
+    toast(tr(existing ? '已覆盖模板「{name}」' : '已保存模板「{name}」', { name: name }));
+    showTemplates();
+  };
+  if (existing) {
+    showConfirm(tr('覆盖模板'), '<p>' + tr('模板「{name}」已存在，覆盖为当前指令？', { name: name }) + '</p>', doSave);
+  } else doSave();
+}
+
+/** 行内重命名提交（Enter 或 ✓ 按钮）；Esc 取消由 onKeyDown 处理。 */
+function commitTplRename() {
+  const input = el('tpl-rename-input');
+  const name = input ? input.value : '';
+  const res = renameTemplate(S.tplEditId, name);
+  if (!res.ok) {
+    toast(res.reason === 'dup' ? tr('已有同名模板') : tr('请输入模板名称'));
+    return;
+  }
+  S.tplEditId = '';
+  showTemplates();
+  toast(tr('已重命名'));
+}
+
+
 export function onClick(e) {
   // 远程桌面 / VNC 常不派发 dblclick；用第二次 click 的 detail===2 兜底触发预览。
   if (e.detail === 2) {
@@ -368,12 +435,17 @@ export function onClick(e) {
             renderInstructions(); renderScopePreserve(); renderWizard(); renderBottomBar(); renderOverview();
             toast(tr('已清空 {n} 条另一模式指令', { n: otherList.length }));
           });
+          const tmodal = el('tpl-modal');
+          if (tmodal && !tmodal.hidden) showTemplates(); // 引擎切换后清单按新引擎重渲染
         break;
       }
       S.targetFormat = eng === 'text' ? 'sed' : (S.targetFormat === 'sed' ? 'json' : S.targetFormat);
       persist();
       bumpFlatVersion();  // 目标格式变了 → 可选后缀变了 → 勾选集缓存失效（U8 计数同源）
-      renderInstructions(); renderScopePreserve(); renderBottomBar(); renderOverview(); break;
+      renderInstructions(); renderScopePreserve(); renderBottomBar(); renderOverview();
+      const tmodal2 = el('tpl-modal');
+      if (tmodal2 && !tmodal2.hidden) showTemplates();
+      break;
     }
     case 'target-format':
       S.targetFormat = t.getAttribute('data-format'); persist();
@@ -433,28 +505,30 @@ export function onClick(e) {
       refocusPanel(lit.id, '[data-action="' + a + '"]');
       break;
     }
-    case 'load-example': {
-      // 0.2.8：载入示例脚本（原型「载入示例…」），仅当当前无脚本或用户确认时覆盖
-      const eng = curEngine();
-      const sample = eng === 'text' ? SED_SAMPLE : YQ_SAMPLE; // 两者均为脚本文本
-      const apply = function () {
-        if (eng === 'text') {
-          // 文本模式：示例是 sed 脚本，落到 sed 子模式并解析为文本指令（两边一致）
-          S.textSubMode = 'sed'; persist();
-          syncFromSedScript(sample);
-        } else {
-          syncFromScript(sample); // 脚本同步解析回表单指令，两边一致
-          S.insSubMode = 'expr';
-        }
-        commitInstructions(true); renderInstructions(); toast(tr('已载入示例，可按需修改'));
-      };
-      const hasContent = eng === 'text'
-        ? S.instructions.some(function (i) {
-          return i.engine === 'text' && (i.sedScript !== undefined ? String(i.sedScript || '').trim() !== '' : !!(i.pattern || i.litFind));
-        })
-        : S.instructions.some(function (i) { return i.yqScript && i.yqScript.trim(); });
-      if (hasContent) showConfirm(tr('载入示例'), '<p>' + tr('载入示例会覆盖当前表达式 / 替换内容，确定继续？') + '</p>', apply);
-      else apply();
+    /* ── 0.2.24 指令模板：载入示例升级为模板库（内置默认示例 + 用户保存的模板） ── */
+    case 'show-templates': showTemplates(); break;
+    case 'tpl-close': hideTemplates(); break;
+    case 'tpl-load': {
+      const tpl = findTemplate(t.getAttribute('data-id'));
+      if (tpl) applyTemplateScript(tpl);
+      break;
+    }
+    case 'tpl-save': saveTplFromInput(); break;
+    case 'tpl-rename': {
+      S.tplEditId = t.getAttribute('data-id') || '';
+      showTemplates();
+      break;
+    }
+    case 'tpl-rename-ok': commitTplRename(); break;
+    case 'tpl-delete': {
+      const tpl = findTemplate(t.getAttribute('data-id'));
+      if (!tpl || tpl.builtin) break;
+      showConfirm(tr('删除模板'), '<p>' + tr('删除模板「{name}」？', { name: tpl.name }) + '</p>', function () {
+        deleteTemplate(tpl.id);
+        S.tplEditId = '';
+        showTemplates();
+        toast(tr('已删除模板「{name}」', { name: tpl.name }));
+      });
       break;
     }
     case 'toggle-literal': {
@@ -875,6 +949,15 @@ export function onKeyDown(e) {
   if (!el('confirm-modal').hidden) {
     if (e.key === 'Escape') { e.preventDefault(); hideConfirm(); }
     return;
+  }
+  // 0.2.24 模板弹框：重命名输入框 Enter=保存 Esc=取消；名称输入框 Enter=保存模板
+  if (e.target && e.target.matches && e.target.matches('#tpl-rename-input')) {
+    if (e.key === 'Enter') { e.preventDefault(); commitTplRename(); }
+    else if (e.key === 'Escape') { e.preventDefault(); S.tplEditId = ''; showTemplates(); }
+    return;
+  }
+  if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('#tpl-name-input')) {
+    e.preventDefault(); saveTplFromInput(); return;
   }
   if (S.review.active) {
     if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); reviewAction('selectNext'); return; }
