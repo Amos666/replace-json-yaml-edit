@@ -1821,23 +1821,23 @@ test('0.2.25 只显示规则：白名单过滤、与排除规则同时生效、�
   assert.ok(controller.getSidebarFlat().some((f) => f.path === 'src/app/config.json'), '命中的 json 应保留');
   assert.ok(!controller.getSidebarFlat().some((f) => f.path === 'src/app/config.yaml'), '非 json 仍被只显示规则挡住');
 
-  // 修改只显示规则 → *.yml（同义扩展名 + 任意深度前缀）
-  controller.sidebarUpdateInclude('**/*.json', '*.yml');
+  // 修改只显示规则 → *.yaml（0.2.27 严格匹配：只命中 .yaml，不再同义互认 .yml）
+  controller.sidebarUpdateInclude('**/*.json', '*.yaml');
   await until(
     () => controller.getSidebarFlat().some((f) => f.path === 'src/app/config.yaml'),
-    '修改后的只显示规则应生效（*.yml 命中深层 yaml）',
+    '修改后的只显示规则应生效（*.yaml 命中深层 yaml）',
   );
   assert.ok(!controller.getSidebarFlat().some((f) => f.path === 'src/app/config.json'), 'json 不再显示');
   const incRules = () => stub.stubState.config['batchReplace.includeOnly'] as string[];
 
   // 重复新增 → 提示已存在，不产生重复项
-  controller.sidebarAddInclude('*.yml');
+  controller.sidebarAddInclude('*.yaml');
   await wait(80);
   assert.equal(
     stub.stubState.infoMessages.filter((m) => m.includes('已存在')).length, 1,
     '重复只显示规则应提示已存在',
   );
-  assert.equal(incRules().filter((r) => r === '*.yml').length, 1, '不应重复写入');
+  assert.equal(incRules().filter((r) => r === '*.yaml').length, 1, '不应重复写入');
 
   // 非法规则（花括号）→ 报错且不落盘
   const before = [...incRules()];
@@ -1851,7 +1851,7 @@ test('0.2.25 只显示规则：白名单过滤、与排除规则同时生效、�
   assert.deepEqual(incRules(), before, '非法规则不应写入设置');
 
   // 删除 → 恢复显示全部（排除规则不受影响）
-  controller.sidebarRemoveInclude('*.yml');
+  controller.sidebarRemoveInclude('*.yaml');
   await until(
     () => controller.getSidebarFlat().some((f) => f.path === 'src/app/config.json'),
     '删除只显示规则后 json 应重新出现',
@@ -3066,7 +3066,7 @@ test('0.2.26 端到端：侧栏输入 *.json / *.yaml 后树只留 json/yaml（�
   };
   const controller = new PanelController(ctx as never);
   const { SidebarViewProvider } = await import('../../src/controllers/sidebarView.ts');
-  const provider = new SidebarViewProvider(controller as never, '0.2.26', stub.Uri.file(repoRoot) as never);
+  const provider = new SidebarViewProvider(controller as never, '0.2.27', stub.Uri.file(repoRoot) as never);
   controller.setTreeRefresh(() => provider.refresh());
 
   // 侧栏与面板是两个 webview：侧栏消息入口单独记录，不与 stubState.webviewHandler（面板）混用
@@ -3139,37 +3139,37 @@ test('0.2.26 端到端：侧栏输入 *.json / *.yaml 后树只留 json/yaml（�
   );
   assert.deepEqual([...paths()].sort(), ['config/app.json', 'package.json', 'src/app/config.json']);
 
-  // 再加 *.yaml（用户的确切规则）→ yaml/yml（同义扩展名）一起回来
+  // 再加 *.yaml（用户的确切规则）→ 0.2.27 严格匹配：只回来 .yaml，.yml 不受影响
   iInput.value = '*.yaml';
   (q('#include-add') as HTMLElement).click();
-  await until(() => paths().length === 9, '加 *.yaml 后 json+yaml/yml 共 9 个文件应显示');
+  await until(() => paths().length === 6, '加 *.yaml 后 json+yaml 共 6 个文件应显示');
   assert.deepEqual([...paths()].sort(), [
-    'aaa/bbbb/xs1.yml', 'aaa/bbbb/xs2.yml', 'config/app.json', 'config/app.yaml', 'deploy/values.yml',
-    'docs/guide.yaml', 'package.json', 'src/app/config.json', 'src/app/config.yaml',
-  ], 'md/ts 应保持隐藏；*.yaml 应同义命中 .yml');
+    'config/app.json', 'config/app.yaml', 'docs/guide.yaml',
+    'package.json', 'src/app/config.json', 'src/app/config.yaml',
+  ], 'md/ts/.yml 应保持隐藏（*.yaml 严格只命中 .yaml）');
   assert.deepEqual(
     stub.stubState.config['batchReplace.includeOnly'], ['*.json', '*.yaml'],
     '两条规则应写穿到用户设置',
   );
 
-  // 排除 + 只显示同时生效（UI 里加排除 deploy/**）
+  // 排除 + 只显示同时生效（UI 里加排除 docs/**）
   const xInput = q('#exclude-input') as HTMLInputElement;
-  xInput.value = '**/deploy/**';
+  xInput.value = '**/docs/**';
   (q('#exclude-add') as HTMLElement).click();
-  await until(() => paths().length === 8, '排除 deploy 后应剩 8 个文件');
-  assert.ok(!paths().some((p) => p?.includes('deploy/')), '排除规则应与只显示规则同时生效');
+  await until(() => paths().length === 5, '排除 docs 后应剩 5 个文件');
+  assert.ok(!paths().some((p) => p?.includes('docs/')), '排除规则应与只显示规则同时生效');
 
   // 面板清单回显：两条只显示规则 + 一条排除规则
   const iRules = () => [...doc.querySelectorAll('#include-list .x-item')].map((n) => n.getAttribute('data-rule'));
   const xRules = () => [...doc.querySelectorAll('#exclude-list .x-item')].map((n) => n.getAttribute('data-rule'));
   await until(
     () => iRules().length === 2 && iRules().includes('*.json') && iRules().includes('*.yaml')
-      && xRules().includes('**/deploy/**'),
+      && xRules().includes('**/docs/**'),
     '面板应回显全部已生效规则',
   );
 
   // 注脚版本（用户自检构建版本的入口）
-  assert.equal(q('#side-ver')?.textContent?.trim(), 'v0.2.26', '注脚应显示构建版本供用户自检');
+  assert.equal(q('#side-ver')?.textContent?.trim(), 'v0.2.27', '注脚应显示构建版本供用户自检');
   dom.window.close();
 });
 

@@ -90,16 +90,20 @@ test('0.1.3 bug4：路径 glob / 文件名 glob 都认，筛选只是范围', ()
 });
 
 test('0.2.25 matchAnyGlob：只显示规则 OR 语义（任一命中即保留）', () => {
-  assert.equal(matchAnyGlob('src/app/config.json', ['**/*.json', '*.yml']), true, 'json 命中第一条');
-  assert.equal(matchAnyGlob('src/app/config.yaml', ['**/*.json', '*.yml']), true, 'yaml 命中第二条（*.yml 同义互认）');
-  assert.equal(matchAnyGlob('src/app/main.ts', ['**/*.json', '*.yml']), false, '都不命中应排除');
+  assert.equal(matchAnyGlob('src/app/config.json', ['**/*.json', '*.yaml']), true, 'json 命中第一条');
+  assert.equal(matchAnyGlob('src/app/config.yaml', ['**/*.json', '*.yaml']), true, 'yaml 命中第二条');
+  assert.equal(matchAnyGlob('src/app/main.ts', ['**/*.json', '*.yaml']), false, '都不命中应排除');
 
   // 不含路径分隔符的模式按任意深度文件名匹配（与 include glob 归一一致）
   assert.equal(matchAnyGlob('a/b/c/out.json', ['*.json']), true);
-  // 同义扩展名互认
-  assert.equal(matchAnyGlob('a/b/c/out.yml', ['*.yaml']), true);
-  // ext: 写法
+  // 0.2.27 严格匹配：不再做 yaml⇄yml / json⇄jsonc 同义互认
+  assert.equal(matchAnyGlob('a/b/c/out.yml', ['*.yaml']), false, '*.yaml 不应命中 .yml');
+  assert.equal(matchAnyGlob('a/b/c/out.yaml', ['*.yml']), false, '*.yml 不应命中 .yaml');
+  assert.equal(matchAnyGlob('a/b/c/out.yaml', ['*.yaml']), true, '*.yaml 命中任意深度 .yaml');
+  assert.equal(matchAnyGlob('a/b/c/x.jsonc', ['*.json']), false, '*.json 不应命中 .jsonc');
+  // ext: 写法同样严格（只命中显式列出的扩展名）
   assert.equal(matchAnyGlob('x/readme.md', ['ext:md']), true);
+  assert.equal(matchAnyGlob('x/readme.md', ['ext:yaml']), false, 'ext:yaml 不应命中 .md');
   // 空规则 = 不限制
   assert.equal(matchAnyGlob('anything.txt', []), false, '空规则列表不应命中（调用方以空数组跳过过滤）');
 });

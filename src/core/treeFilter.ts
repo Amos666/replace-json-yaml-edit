@@ -70,13 +70,33 @@ export function matchTreeFilter(fileRelPath: string, f: TreeFilter): boolean {
 }
 
 /**
+ * 只显示规则的严格 glob 匹配：原样 + 任意深度前缀（自动补任意层级目录前缀），
+ * 不做同义扩展名互认。0.2.27 反馈：只加 `*.yaml` 时 `.yml` 也被筛进来了——白名单是
+ * 精确声明，想同看两种后缀应各加一条规则（规则间是「或」）；筛选框（模糊搜索语义）仍走 matchesCondition。
+ */
+function matchesGlobStrict(relPath: string, name: string, condition: string): boolean {
+  const c = condition.toLowerCase();
+  if (c.startsWith('ext:')) {
+    const exts = new Set<string>(
+      c.slice(4).split(',').map(s => s.trim().replace(/^\*?\.?/, '')).filter(Boolean),
+    );
+    return exts.has(extOf(name));
+  }
+  if (c.includes('*') || c.includes('?') || c.includes('/')) {
+    const g = [c, `**/${c}`];
+    return g.some(p => globMatch(relPath, p) || globMatch(name, p));
+  }
+  return relPath.includes(c);
+}
+
+/**
  * 0.2.25 只显示规则：OR 语义 —— 任一模式命中即保留（与筛选框的 AND-includes 相反）。
- * 复用 matchesCondition，免费获得任意深度前缀归一、yaml⇄yml / json⇄jsonc 同义与 ext: 写法。
+ * 0.2.27 起为严格匹配（`*.yaml` 只命中 .yaml），不再复用 matchesCondition 的同义互认。
  */
 export function matchAnyGlob(relPath: string, patterns: readonly string[]): boolean {
   const path = relPath.toLowerCase();
   const name = path.split('/').pop() ?? path;
-  return patterns.some((p) => matchesCondition(path, name, p));
+  return patterns.some((p) => matchesGlobStrict(path, name, p));
 }
 
 /** §6.3 可读回显：「conf ∧ *.yaml ∧ ¬legacy」 */
