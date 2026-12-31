@@ -69,6 +69,16 @@ export function matchTreeFilter(fileRelPath: string, f: TreeFilter): boolean {
   return true;
 }
 
+/**
+ * 0.2.25 只显示规则：OR 语义 —— 任一模式命中即保留（与筛选框的 AND-includes 相反）。
+ * 复用 matchesCondition，免费获得任意深度前缀归一、yaml⇄yml / json⇄jsonc 同义与 ext: 写法。
+ */
+export function matchAnyGlob(relPath: string, patterns: readonly string[]): boolean {
+  const path = relPath.toLowerCase();
+  const name = path.split('/').pop() ?? path;
+  return patterns.some((p) => matchesCondition(path, name, p));
+}
+
 /** §6.3 可读回显：「conf ∧ *.yaml ∧ ¬legacy」 */
 export function describeTreeFilter(f: TreeFilter): string {
   return [...f.include, ...f.exclude.map(c => `¬${c}`)].join(' ∧ ');

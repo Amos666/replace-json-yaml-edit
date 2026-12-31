@@ -285,7 +285,7 @@ test('§10.5 应用即全部保存 + 一键回退落盘还原（0.1.5）', async
     hitRanges: [], hash: hashText(original), patches: plan.patches,
     parseErrors: [], conflictIds: [], scanned: true,
   });
-  const cfg: HostConfig = { maxMatches: 2000, maxFileSizeMB: 5, maxFiles: 5000, defaultExclude: [] };
+  const cfg: HostConfig = { maxMatches: 2000, maxFileSizeMB: 5, maxFiles: 5000, defaultExclude: [], includeOnly: [] };
 
   const result = await applyChanges(state, cfg, [uriStr]);
   assert.equal(result.appliedUris.length, 1, '应应用 1 个文件');
@@ -320,7 +320,7 @@ test('0.2.5 应用字节写入不在编辑区打开被改文件', async () => {
     patches: planFile(original, rel, [{ id: 's', enabled: true, engine: 'structured', kind: 'set', path: '$.a', value: '2', valueType: 'number', fileScope: { mode: 'structured' } }]).patches,
     parseErrors: [], conflictIds: [], scanned: true,
   });
-  const cfg: HostConfig = { maxMatches: 2000, maxFileSizeMB: 5, maxFiles: 5000, defaultExclude: [] };
+  const cfg: HostConfig = { maxMatches: 2000, maxFileSizeMB: 5, maxFiles: 5000, defaultExclude: [], includeOnly: [] };
 
   const openedBefore = vscode.window.tabGroups.all.flatMap(g => g.tabs)
     .filter(t => (t.input as { uri?: vscode.Uri })?.uri?.toString() === uriStr).length;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTreeFilter, matchTreeFilter, describeTreeFilter } from '../../src/core/index.ts';
+import { parseTreeFilter, matchTreeFilter, matchAnyGlob, describeTreeFilter } from '../../src/core/index.ts';
 
 test('§10.7 子串跨所有目录命中、大小写不敏感', () => {
   const f = parseTreeFilter('conf');
@@ -87,4 +87,19 @@ test('0.1.3 bug4：路径 glob / 文件名 glob 都认，筛选只是范围', ()
   const excl = parseTreeFilter('aaa/bbbb/xs*.yml !xs2.yml');
   assert.equal(matchTreeFilter('aaa/bbbb/xs1.yml', excl), true);
   assert.equal(matchTreeFilter('aaa/bbbb/xs2.yml', excl), false);
+});
+
+test('0.2.25 matchAnyGlob：只显示规则 OR 语义（任一命中即保留）', () => {
+  assert.equal(matchAnyGlob('src/app/config.json', ['**/*.json', '*.yml']), true, 'json 命中第一条');
+  assert.equal(matchAnyGlob('src/app/config.yaml', ['**/*.json', '*.yml']), true, 'yaml 命中第二条（*.yml 同义互认）');
+  assert.equal(matchAnyGlob('src/app/main.ts', ['**/*.json', '*.yml']), false, '都不命中应排除');
+
+  // 不含路径分隔符的模式按任意深度文件名匹配（与 include glob 归一一致）
+  assert.equal(matchAnyGlob('a/b/c/out.json', ['*.json']), true);
+  // 同义扩展名互认
+  assert.equal(matchAnyGlob('a/b/c/out.yml', ['*.yaml']), true);
+  // ext: 写法
+  assert.equal(matchAnyGlob('x/readme.md', ['ext:md']), true);
+  // 空规则 = 不限制
+  assert.equal(matchAnyGlob('anything.txt', []), false, '空规则列表不应命中（调用方以空数组跳过过滤）');
 });

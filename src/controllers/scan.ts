@@ -13,7 +13,7 @@ import { realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import {
   applyPatches, candidateExtensions, effectiveFiles, extOf, isSelected,
-  linePathMapOf, matchScope, matchTreeFilter, pathToString, planFile,
+  linePathMapOf, matchAnyGlob, matchScope, matchTreeFilter, pathToString, planFile,
 } from '../core/index.ts';
 import { structuredFormatOf } from '../core/extensionPolicy.ts';
 import type { MinimalPatch, TreeFilter } from '../core/types.ts';
@@ -35,6 +35,7 @@ export function readConfig(): HostConfig {
     defaultExclude: c.get<string[]>('defaultExclude', [
       '**/node_modules/**', '**/dist/**', '**/out/**', '**/.*/**', '**/.*',
     ]),
+    includeOnly: c.get<string[]>('includeOnly', []),
   };
 }
 
@@ -59,6 +60,9 @@ export async function refreshFileList(
   }
   const excludeGlobs = [...cfg.defaultExclude, ...(state.selection.baseExclude ?? [])];
   const exclude = excludeGlobs.length ? `{${excludeGlobs.join(',')}}` : undefined;
+  // 0.2.25 只显示规则：不能并进 include 括号展开（那是 OR，会放大范围），
+  // 作为拉取后的第二道过滤，与排除规则同时生效。
+  const includeOnly = (cfg.includeOnly ?? []).filter(Boolean);
 
   // 用户选了别的目录（可在工作区之外）→ RelativePattern 以该目录为根；
   // 否则默认以 VS Code 打开的工作区根目录扫描。
@@ -82,6 +86,7 @@ export async function refreshFileList(
     const rel = path.relative(baseFs, uri.fsPath).split(path.sep).join('/');
     const relPath = !scoped && folders.length > 1 ? `${folder!.name}/${rel}` : rel;
     const name = relPath.split('/').pop() ?? relPath;
+    if (includeOnly.length && !matchAnyGlob(relPath, includeOnly)) continue;
     const uriStr = uri.toString();
     entries.push({ uri: uriStr, relPath, name, ext: extOf(name) });
     uriToRel.set(uriStr, relPath);

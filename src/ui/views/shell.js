@@ -250,7 +250,8 @@ export function showSettings() {
       row(t('单文件命中上限'), t('单条指令在一个文件内最多产生的匹配数，超出截断并警示。'), cfg + 'maxMatchesPerFile') +
       '</div>' +
       '<div class="set-group"><h3>' + ic('target') + t('预览') + '</h3>' +
-      row(t('默认排除目录'), t('扫描文件树时排除的 glob（默认排除 node_modules / dist / 以 . 开头的隐藏文件与目录）。可在侧栏「排除规则」面板添加或修改。'), cfg + 'defaultExclude') +
+      row(t('默认排除目录'), t('扫描文件树时排除的 glob（默认排除 node_modules / dist / 以 . 开头的隐藏文件与目录）。可在侧栏「文件显示规则」面板添加或修改。'), cfg + 'defaultExclude') +
+      row(t('只显示文件'), t('文件树只保留命中这些 glob 的文件（如 **/*.json），留空显示全部；与排除规则可同时配置、同时生效。可在侧栏「文件显示规则」面板添加或修改。'), cfg + 'includeOnly') +
       row(t('实时计算命中'), t('指令或勾选变化后自动轻量重算并刷新 diff 与行尾徽标。'), t('（内置）')) +
       '</div>' +
       '<div class="set-group"><h3>' + ic('symbol-function') + t('表达式') + '</h3>' +

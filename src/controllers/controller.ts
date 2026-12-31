@@ -430,6 +430,64 @@ export class PanelController {
     void this.updateExcludeRules(rules);
   }
 
+  /* ── 0.2.25：侧栏只显示规则管理（持久化到 batchReplace.includeOnly，与排除规则同时生效） ── */
+
+  /** 当前生效的只显示规则（空数组 = 不限制，显示全部文件）。 */
+  getSidebarIncludes(): string[] {
+    return readConfig().includeOnly.slice();
+  }
+
+  /** 校验逻辑与排除一致：matcher 不支持花括号展开，逗号同理必须拆成多条规则。 */
+  private validateIncludeRule(rule: string): string | null {
+    const r = rule.trim();
+    if (!r) return ht('只显示规则不能为空');
+    if (r.includes(',') || r.includes('{') || r.includes('}')) {
+      return ht('只显示规则不能包含逗号或花括号，多个扩展名请拆成多条规则');
+    }
+    return null;
+  }
+
+  private async updateIncludeRules(rules: string[]): Promise<void> {
+    await vscode.workspace.getConfiguration('batchReplace').update(
+      'includeOnly', rules, vscode.ConfigurationTarget.Global,
+    );
+    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    this.postState(this.state.phase, ht('只显示规则已更新'));
+  }
+
+  sidebarAddInclude(rule: string): void {
+    const err = this.validateIncludeRule(rule);
+    if (err) { this.postError(new Error(err)); return; }
+    const rules = this.getSidebarIncludes();
+    const trimmed = rule.trim();
+    if (rules.includes(trimmed)) {
+      void vscode.window.showInformationMessage(ht('只显示规则已存在：{rule}', { rule: trimmed }));
+      return;
+    }
+    rules.push(trimmed);
+    void this.updateIncludeRules(rules);
+  }
+
+  sidebarUpdateInclude(oldRule: string, rule: string): void {
+    const err = this.validateIncludeRule(rule);
+    if (err) { this.postError(new Error(err)); return; }
+    const rules = this.getSidebarIncludes();
+    const idx = rules.indexOf(oldRule);
+    if (idx < 0) { this.postError(new Error(ht('只显示规则不存在：{rule}', { rule: oldRule }))); return; }
+    const trimmed = rule.trim();
+    if (rules.includes(trimmed) && trimmed !== oldRule) {
+      void vscode.window.showInformationMessage(ht('只显示规则已存在：{rule}', { rule: trimmed }));
+      return;
+    }
+    rules[idx] = trimmed;
+    void this.updateIncludeRules(rules);
+  }
+
+  sidebarRemoveInclude(rule: string): void {
+    const rules = this.getSidebarIncludes().filter((r) => r !== rule);
+    void this.updateIncludeRules(rules);
+  }
+
   /**
    * 0.2.16：主题 / 字体设置变化 → 通知 Webview 重绘。
    * body 的 vscode-light / vscode-dark / vscode-high-contrast 类与 --vscode-* 变量由 VS Code 自动切换，

@@ -27,6 +27,8 @@ interface RenderData {
   lang: 'zh' | 'en';
   /** 0.2.23：生效的排除规则清单（batchReplace.defaultExclude）。 */
   excludes: string[];
+  /** 0.2.25：生效的只显示规则清单（batchReplace.includeOnly，空 = 不限制）。 */
+  includes: string[];
   /** 0.2.23：过滤命中是否已全部勾选（驱动全选/取消全选按钮）。 */
   allFilteredSelected: boolean;
 }
@@ -49,7 +51,10 @@ type SidebarMsg =
   | { type: 'copyPath'; path: string }
   | { type: 'addExclude'; rule: string }
   | { type: 'updateExclude'; old: string; rule: string }
-  | { type: 'removeExclude'; rule: string };
+  | { type: 'removeExclude'; rule: string }
+  | { type: 'addInclude'; rule: string }
+  | { type: 'updateInclude'; old: string; rule: string }
+  | { type: 'removeInclude'; rule: string };
 
 export class SidebarViewProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
@@ -123,6 +128,9 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       case 'addExclude': this.controller.sidebarAddExclude(m.rule); break;
       case 'updateExclude': this.controller.sidebarUpdateExclude(m.old, m.rule); break;
       case 'removeExclude': this.controller.sidebarRemoveExclude(m.rule); break;
+      case 'addInclude': this.controller.sidebarAddInclude(m.rule); break;
+      case 'updateInclude': this.controller.sidebarUpdateInclude(m.old, m.rule); break;
+      case 'removeInclude': this.controller.sidebarRemoveInclude(m.rule); break;
       case 'chooseRoot': void this.controller.sidebarChooseRoot(); break;
       case 'setRoot': void this.controller.sidebarSetRoot(m.path); break;
       case 'newFolder': void this.controller.sidebarNewFolder(); break;
@@ -153,6 +161,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       version: this.version,
       lang: getHostLocale(),
       excludes: this.controller.getSidebarExcludes(),
+      includes: this.controller.getSidebarIncludes(),
       allFilteredSelected: this.controller.areAllFilteredSelected(),
     };
     void this.view.webview.postMessage(data);

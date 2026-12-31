@@ -228,6 +228,14 @@
           ],
           "description": "Glob patterns excluded from the workspace file scan. The default excludes dot-prefixed hidden files and folders (and folder contents); add, edit or remove these rules in the sidebar \"Exclude rules\" panel."
         },
+        "batchReplace.includeOnly": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Glob patterns restricting the file tree to matching files only (empty = show everything, e.g. [\"**/*.json\"]). Rules set in the sidebar filter panel; combine freely with the exclude rules — both apply at the same time."
+        },
         "batchReplace.maxFiles": {
           "type": "number",
           "default": 5000,

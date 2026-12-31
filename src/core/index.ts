@@ -15,7 +15,7 @@ export {
   extOf,
   validateInstruction,
 } from './extensionPolicy.ts';
-export { parseTreeFilter, matchTreeFilter, describeTreeFilter } from './treeFilter.ts';
+export { parseTreeFilter, matchTreeFilter, matchAnyGlob, describeTreeFilter } from './treeFilter.ts';
 export { planJsonc } from './jsoncAdapter.ts';
 export { planYaml } from './yamlAdapter.ts';
 export { planText } from './textAdapter.ts';

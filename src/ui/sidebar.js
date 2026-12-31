@@ -14,11 +14,10 @@
   var selAllEl = $('filter-select-all');
   var ctx = $('ctx');
   var dd = $('root-dd'), qEl = $('root-q'), listEl = $('root-list');
-  var xdd = $('exclude-dd'), xList = $('exclude-list'), xInput = $('exclude-input'),
-    xMsg = $('exclude-msg'), btnExclude = $('btn-exclude');
+  var xdd = $('exclude-dd'), btnExclude = $('btn-exclude');
   var nodes = [], byPath = {}, collapsed = {}, currentPath = null, ctxPath = null, filterTimer = null;
   var roots = { current: null, workspace: null, recents: [] }, ddItems = [], ddIndex = 0;
-  var excludes = [], editingRule = null, allFilteredSelected = false;
+  var allFilteredSelected = false;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -40,6 +39,12 @@
     '全选过滤命中的文件': 'Select all filtered files',
     '取消全选过滤命中': 'Deselect all filtered files',
     '排除规则': 'Exclude rules',
+    '文件显示规则': 'File display rules',
+    '只显示规则': 'Show-only rules',
+    '新增只显示规则': 'New show-only rule',
+    '新增规则，如 *.json': 'New rule, e.g. *.json',
+    '无只显示规则': 'No show-only rules',
+    '排除命中的不进文件树；设置了只显示则仅命中项进文件树，两者可同时生效': 'Excluded matches stay out of the tree; when show-only rules are set, only matching files enter the tree — both apply at once',
     '关闭': 'Close',
     '新增规则，如 **/build/**': 'New rule, e.g. **/build/**',
     '新增排除规则': 'New exclude rule',
@@ -169,14 +174,13 @@
     roots = d.roots || { current: null, workspace: null, recents: [] };
     rootEl.textContent = d.rootName || tr('工作区根目录');
     if (verEl) verEl.textContent = d.version ? ('v' + d.version) : '';
-    excludes = Array.isArray(d.excludes) ? d.excludes : [];
-    if (editingRule && excludes.indexOf(editingRule) < 0) exitEdit();
+    syncSections(d);
     setSelAll(!!d.allFilteredSelected);
     scopeEl.innerHTML = scopeHtml(d.scopeText);
     if (document.activeElement !== filterEl && typeof d.filterText === 'string') filterEl.value = d.filterText;
     renderTree();
     if (dd.classList.contains('on')) renderDd();
-    if (xdd.classList.contains('on')) renderXdd();
+    if (xdd.classList.contains('on')) { xSec.render(); iSec.render(); }
   });
 
   /* ── 根目录下拉：工作区 / 最近使用 / 操作，可搜索、键盘上下选择 ── */
@@ -255,7 +259,7 @@
     if (dd.classList.contains('on') && !(e.target.closest && e.target.closest('.root-wrap'))) closeDd();
   });
 
-  /* ── 0.2.23 排除规则下拉：规则列表 / 新增 / 编辑 / 删除（宿主持久化到 defaultExclude） ── */
+  /* ── 0.2.23/0.2.25 显示规则下拉：排除 + 只显示同面板（持久化到 defaultExclude / includeOnly） ── */
   function setSelAll(allSel) {
     allFilteredSelected = !!allSel;
     if (!selAllEl) return;
@@ -271,112 +275,145 @@
     if (/[,{}]/.test(r)) return tr('规则不能包含逗号或花括号');
     return null;
   }
-  function showXMsg(t) { if (xMsg) { xMsg.textContent = t || ''; xMsg.classList.toggle('on', !!t); } }
-  function setAddBtn(zh) {
-    var b = $('exclude-add');
-    b.setAttribute('data-i18n-title', zh);
-    b.setAttribute('data-i18n-aria', zh);
-    b.setAttribute('title', tr(zh));
-    b.setAttribute('aria-label', tr(zh));
-  }
-  function setXPlaceholder(zh) {
-    xInput.setAttribute('data-i18n-placeholder', zh);
-    xInput.setAttribute('placeholder', tr(zh));
-  }
-  function renderXdd() {
-    var html = '';
-    excludes.forEach(function (r) {
-      var on = r === editingRule ? ' on' : '';
-      html += '<div class="x-item' + on + '" data-rule="' + esc(r) + '" title="' + esc(r) + '">' +
-        ico('circle-slash') +
-        '<span class="x-rule">' + esc(r) + '</span>' +
-        '<button type="button" class="filter-clear x-edit" title="' + tr('编辑规则') + '" aria-label="' + tr('编辑规则') + '">' + ico('edit') + '</button>' +
-        '<button type="button" class="filter-clear x-del" title="' + tr('删除规则') + '" aria-label="' + tr('删除规则') + '">' + ico('trash') + '</button>' +
-        '</div>';
+  /* 0.2.25：排除（0.2.23）与只显示两组规则共用一套列表/输入/编辑逻辑（makeRuleSection）；
+     只显示 = 白名单（任一命中即保留），与排除同时生效。 */
+  function makeRuleSection(cfg) {
+    var sec = {
+      items: [], editing: null,
+      list: $(cfg.listId), input: $(cfg.inputId), msg: $(cfg.msgId),
+    };
+    sec.showMsg = function (t) {
+      if (sec.msg) { sec.msg.textContent = t || ''; sec.msg.classList.toggle('on', !!t); }
+    };
+    sec.setBtn = function (el, zh) {
+      el.setAttribute('data-i18n-title', zh);
+      el.setAttribute('data-i18n-aria', zh);
+      el.setAttribute('title', tr(zh));
+      el.setAttribute('aria-label', tr(zh));
+    };
+    sec.setAddBtn = function (zh) { sec.setBtn($(cfg.addId), zh); };
+    sec.setPlaceholder = function (zh) {
+      sec.input.setAttribute('data-i18n-placeholder', zh);
+      sec.input.setAttribute('placeholder', tr(zh));
+    };
+    sec.render = function () {
+      var html = '';
+      sec.items.forEach(function (r) {
+        var on = r === sec.editing ? ' on' : '';
+        html += '<div class="x-item' + on + '" data-rule="' + esc(r) + '" title="' + esc(r) + '">' +
+          ico(cfg.icon) +
+          '<span class="x-rule">' + esc(r) + '</span>' +
+          '<button type="button" class="filter-clear x-edit" title="' + tr('编辑规则') + '" aria-label="' + tr('编辑规则') + '">' + ico('edit') + '</button>' +
+          '<button type="button" class="filter-clear x-del" title="' + tr('删除规则') + '" aria-label="' + tr('删除规则') + '">' + ico('trash') + '</button>' +
+          '</div>';
+      });
+      if (!sec.items.length) html = '<div class="q-empty">' + tr(cfg.emptyZh) + '</div>';
+      sec.list.innerHTML = html;
+    };
+    /* 编辑 = 把规则回填到底部输入框并选中（持久元素，不被列表重渲染打断）；↵ 保存，esc 取消 */
+    sec.startEdit = function (rule) {
+      sec.editing = rule;
+      sec.showMsg('');
+      sec.input.value = rule;
+      sec.setPlaceholder('修改规则，↵ 保存，esc 取消'); sec.setAddBtn('保存修改');
+      sec.render();
+      sec.input.focus();
+      if (sec.input.select) sec.input.select();
+    };
+    sec.exitEdit = function () {
+      sec.editing = null;
+      sec.input.value = '';
+      sec.setPlaceholder(cfg.addZh); sec.setAddBtn('添加规则');
+      sec.render();
+    };
+    sec.reset = function () {
+      sec.editing = null;
+      sec.showMsg(''); sec.input.value = '';
+      sec.setPlaceholder(cfg.addZh); sec.setAddBtn('添加规则');
+    };
+    sec.submit = function () {
+      var next = (sec.input.value || '').trim();
+      var err = validateRule(next);
+      if (err) { sec.showMsg(err); return; }
+      if (sec.editing) {
+        if (sec.items.indexOf(next) >= 0 && next !== sec.editing) { sec.showMsg(tr('规则已存在')); return; }
+        var oldRule = sec.editing;
+        var idx = sec.items.indexOf(oldRule);
+        if (idx >= 0) sec.items[idx] = next;
+        sec.showMsg('');
+        sec.exitEdit();
+        post(cfg.msgUpdate, { old: oldRule, rule: next });
+      } else {
+        if (sec.items.indexOf(next) >= 0) { sec.showMsg(tr('规则已存在')); return; }
+        sec.showMsg('');
+        sec.input.value = '';
+        sec.items.push(next);
+        sec.render();
+        post(cfg.msgAdd, { rule: next });
+      }
+    };
+    $(cfg.addId).addEventListener('click', function (e) { e.stopPropagation(); sec.submit(); });
+    sec.input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); sec.submit(); }
+      else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (sec.editing) sec.exitEdit(); else closeXdd();
+      }
     });
-    if (!excludes.length) html = '<div class="q-empty">' + tr('无排除规则') + '</div>';
-    xList.innerHTML = html;
-    btnExclude.setAttribute('aria-expanded', 'true');
+    sec.list.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var item = e.target.closest ? e.target.closest('.x-item') : null;
+      if (!item) return;
+      var rule = item.getAttribute('data-rule');
+      if (e.target.closest('.x-del')) {
+        sec.items = sec.items.filter(function (r) { return r !== rule; });
+        if (sec.editing === rule) sec.exitEdit();
+        sec.render();
+        post(cfg.msgRemove, { rule: rule });
+      } else if (e.target.closest('.x-edit')) {
+        sec.startEdit(rule);
+      }
+    });
+    return sec;
+  }
+  var xSec = makeRuleSection({
+    listId: 'exclude-list', inputId: 'exclude-input', addId: 'exclude-add', msgId: 'exclude-msg',
+    icon: 'circle-slash', emptyZh: '无排除规则', addZh: '新增规则，如 **/build/**',
+    msgAdd: 'addExclude', msgUpdate: 'updateExclude', msgRemove: 'removeExclude',
+  });
+  var iSec = makeRuleSection({
+    listId: 'include-list', inputId: 'include-input', addId: 'include-add', msgId: 'include-msg',
+    icon: 'eye', emptyZh: '无只显示规则', addZh: '新增规则，如 *.json',
+    msgAdd: 'addInclude', msgUpdate: 'updateInclude', msgRemove: 'removeInclude',
+  });
+  function syncSections(d) {
+    xSec.items = Array.isArray(d.excludes) ? d.excludes : [];
+    if (xSec.editing && xSec.items.indexOf(xSec.editing) < 0) xSec.exitEdit();
+    iSec.items = Array.isArray(d.includes) ? d.includes : [];
+    if (iSec.editing && iSec.items.indexOf(iSec.editing) < 0) iSec.exitEdit();
   }
   function openXdd() {
-    editingRule = null; showXMsg(''); xInput.value = '';
-    setXPlaceholder('新增规则，如 **/build/**'); setAddBtn('添加规则');
+    xSec.reset(); iSec.reset();
     // 固定定位锚在过滤框按钮下方（对齐 ctx 菜单的手动定位方式；CSP 禁止 HTML 内联 style）
     var rect = btnExclude.getBoundingClientRect();
     var w = Math.min(300, Math.max(240, window.innerWidth - 16));
     xdd.style.left = Math.max(4, Math.min(rect.right - w + 4, window.innerWidth - w - 4)) + 'px';
-    xdd.style.top = Math.min(rect.bottom + 4, Math.max(4, window.innerHeight - 260)) + 'px';
+    xdd.style.top = Math.min(rect.bottom + 4, Math.max(4, window.innerHeight - 320)) + 'px';
     xdd.classList.add('on');
-    renderXdd(); xInput.focus();
+    btnExclude.setAttribute('aria-expanded', 'true');
+    xSec.render(); iSec.render();
+    xSec.input.focus();
   }
   function closeXdd() {
-    xdd.classList.remove('on'); editingRule = null; showXMsg('');
+    xdd.classList.remove('on');
+    xSec.reset(); iSec.reset();
     btnExclude.setAttribute('aria-expanded', 'false');
-  }
-  /* 编辑 = 把规则回填到底部输入框并选中（持久元素，不被列表重渲染打断）；↵ 保存，esc 取消 */
-  function startEdit(rule) {
-    editingRule = rule;
-    showXMsg('');
-    xInput.value = rule;
-    setXPlaceholder('修改规则，↵ 保存，esc 取消'); setAddBtn('保存修改');
-    renderXdd();
-    xInput.focus();
-    if (xInput.select) xInput.select();
-  }
-  function exitEdit() {
-    editingRule = null;
-    xInput.value = '';
-    setXPlaceholder('新增规则，如 **/build/**'); setAddBtn('添加规则');
-    renderXdd();
-  }
-  function submitInput() {
-    var next = (xInput.value || '').trim();
-    var err = validateRule(next);
-    if (err) { showXMsg(err); return; }
-    if (editingRule) {
-      if (excludes.indexOf(next) >= 0 && next !== editingRule) { showXMsg(tr('规则已存在')); return; }
-      var oldRule = editingRule;
-      var idx = excludes.indexOf(oldRule);
-      if (idx >= 0) excludes[idx] = next;
-      showXMsg('');
-      exitEdit();
-      post('updateExclude', { old: oldRule, rule: next });
-    } else {
-      if (excludes.indexOf(next) >= 0) { showXMsg(tr('规则已存在')); return; }
-      showXMsg('');
-      xInput.value = '';
-      excludes.push(next);
-      renderXdd();
-      post('addExclude', { rule: next });
-    }
   }
   btnExclude.addEventListener('click', function (e) {
     e.stopPropagation();
     if (xdd.classList.contains('on')) closeXdd(); else openXdd();
   });
   $('exclude-close').addEventListener('click', function (e) { e.stopPropagation(); closeXdd(); });
-  $('exclude-add').addEventListener('click', function (e) { e.stopPropagation(); submitInput(); });
-  xInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); submitInput(); }
-    else if (e.key === 'Escape') {
-      e.preventDefault();
-      if (editingRule) exitEdit(); else closeXdd();
-    }
-  });
-  xList.addEventListener('click', function (e) {
-    e.stopPropagation();
-    var item = e.target.closest ? e.target.closest('.x-item') : null;
-    if (!item) return;
-    var rule = item.getAttribute('data-rule');
-    if (e.target.closest('.x-del')) {
-      excludes = excludes.filter(function (r) { return r !== rule; });
-      if (editingRule === rule) exitEdit();
-      renderXdd();
-      post('removeExclude', { rule: rule });
-    } else if (e.target.closest('.x-edit')) {
-      startEdit(rule);
-    }
-  });
   document.addEventListener('click', function (e) {
     if (xdd.classList.contains('on') && !(e.target.closest && (e.target.closest('#exclude-dd') || e.target.closest('#btn-exclude')))) closeXdd();
   });

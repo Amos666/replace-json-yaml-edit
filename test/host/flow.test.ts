@@ -1773,6 +1773,92 @@ test('0.2.23 排除规则管理：新增、修改、删除与非法规则拦截'
   );
 });
 
+/* ── 0.2.25 只显示规则：includeOnly 白名单（OR）与排除规则同时生效 ── */
+test('0.2.25 只显示规则：白名单过滤、与排除规则同时生效、非法与重复拦截', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  write(wsRoot, 'src/app/config.json', '{}\n');
+  write(wsRoot, 'src/app/config.yaml', 'a: 1\n');
+  write(wsRoot, 'src/app/main.ts', 'const a = 1;\n');
+  write(wsRoot, 'build/out.json', '{}\n');
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.sidebarRefresh();
+
+  // 默认空 = 不限制，显示全部（排除规则仍生效）
+  assert.deepEqual(controller.getSidebarIncludes(), [], '未配置时只显示规则应为空');
+  assert.ok(controller.getSidebarFlat().some((f) => f.path === 'src/app/main.ts'), '未配置时应显示全部文件');
+
+  // 新增只显示 **/*.json → 树里只剩 json
+  controller.sidebarAddInclude('**/*.json');
+  await until(
+    () => (stub.stubState.config['batchReplace.includeOnly'] as string[] | undefined)?.includes('**/*.json') === true,
+    '只显示规则应写穿到用户设置',
+  );
+  await until(
+    () => {
+      const rels = controller.getSidebarFlat().map((f) => f.path);
+      return rels.length > 0 && rels.every((p) => p.endsWith('.json'));
+    },
+    '设置只显示规则后文件树应只剩 json',
+  );
+  assert.ok(controller.getSidebarFlat().some((f) => f.path === 'build/out.json'), '未被排除的 json 应保留');
+
+  // 再加排除 **/build/** → 两组规则同时生效
+  controller.sidebarAddExclude('**/build/**');
+  await until(
+    () => !controller.getSidebarFlat().some((f) => f.path === 'build/out.json'),
+    '排除规则应与只显示规则同时生效',
+  );
+  assert.ok(controller.getSidebarFlat().some((f) => f.path === 'src/app/config.json'), '命中的 json 应保留');
+  assert.ok(!controller.getSidebarFlat().some((f) => f.path === 'src/app/config.yaml'), '非 json 仍被只显示规则挡住');
+
+  // 修改只显示规则 → *.yml（同义扩展名 + 任意深度前缀）
+  controller.sidebarUpdateInclude('**/*.json', '*.yml');
+  await until(
+    () => controller.getSidebarFlat().some((f) => f.path === 'src/app/config.yaml'),
+    '修改后的只显示规则应生效（*.yml 命中深层 yaml）',
+  );
+  assert.ok(!controller.getSidebarFlat().some((f) => f.path === 'src/app/config.json'), 'json 不再显示');
+  const incRules = () => stub.stubState.config['batchReplace.includeOnly'] as string[];
+
+  // 重复新增 → 提示已存在，不产生重复项
+  controller.sidebarAddInclude('*.yml');
+  await wait(80);
+  assert.equal(
+    stub.stubState.infoMessages.filter((m) => m.includes('已存在')).length, 1,
+    '重复只显示规则应提示已存在',
+  );
+  assert.equal(incRules().filter((r) => r === '*.yml').length, 1, '不应重复写入');
+
+  // 非法规则（花括号）→ 报错且不落盘
+  const before = [...incRules()];
+  stub.stubState.errorMessages.length = 0;
+  controller.sidebarAddInclude('a{b}');
+  await wait(80);
+  assert.ok(
+    stub.stubState.errorMessages.some((m) => m.includes('花括号')),
+    '含花括号的规则应报错',
+  );
+  assert.deepEqual(incRules(), before, '非法规则不应写入设置');
+
+  // 删除 → 恢复显示全部（排除规则不受影响）
+  controller.sidebarRemoveInclude('*.yml');
+  await until(
+    () => controller.getSidebarFlat().some((f) => f.path === 'src/app/config.json'),
+    '删除只显示规则后 json 应重新出现',
+  );
+  assert.ok(!controller.getSidebarFlat().some((f) => f.path === 'build/out.json'), '排除规则不随只显示规则删除而失效');
+});
+
 /* ── 0.2.24 指令模板：宿主 globalState 持久化、非法项归一化与 init 下发 ── */
 test('0.2.24 指令模板：saveTemplates 持久化、归一化与 init 下发', async () => {
   setupFixtures();
@@ -2674,6 +2760,117 @@ test('0.2.23 侧栏排除规则面板与全选按钮切换态', async () => {
     q('#filter-select-all')?.getAttribute('title'), '取消全选过滤命中',
     '已全选时提示应为取消全选',
   );
+  dom.window.close();
+});
+
+/* ── 0.2.25 侧栏只显示规则：与排除规则同面板、双区块独立增删改互不串扰 ── */
+test('0.2.25 侧栏只显示规则面板：双区块独立管理、校验互不串扰', async () => {
+  const { fillWebviewTemplate } = await import('../../src/controllers/html.ts');
+  const html = fillWebviewTemplate(
+    { asWebviewUri: (u: unknown) => u, cspSource: 'https://test/' } as never,
+    stub.Uri.file(repoRoot) as never,
+    fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8'),
+    'sidebar',
+  );
+  const sidebarScript = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8');
+  const posted: AnyMsg[] = [];
+  const dom = new JSDOM(html, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+        postMessage: (m: AnyMsg) => { posted.push(m); },
+      });
+    },
+  });
+  const w = dom.window as unknown as JSDOM['window'] & { MessageEvent: typeof MessageEvent };
+  w.eval(sidebarScript);
+  const doc = w.document;
+  const q = (sel: string) => doc.querySelector(sel);
+  const lastMsg = () => posted.at(-1) as AnyMsg;
+  const iItems = () => [...doc.querySelectorAll('#include-list .x-item')] as HTMLElement[];
+  const xRows = () => [...doc.querySelectorAll('#exclude-list .x-item')] as HTMLElement[];
+
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render', nodes: [], scopeText: '', filterText: '',
+      rootName: '工作区根目录', roots: { current: null, workspace: null, recents: [] },
+      excludes: ['**/dist/**'], includes: ['*.json'], allFilteredSelected: false,
+    },
+  }));
+
+  // 打开面板：排除与只显示两个区块并存，各自渲染
+  (q('#btn-exclude') as HTMLElement).click();
+  assert.ok(q('#exclude-dd')?.classList.contains('on'), '点击过滤按钮应展开面板');
+  assert.equal(xRows().length, 1, '排除区块应渲染 1 条');
+  assert.equal(iItems().length, 1, '只显示区块应渲染 1 条');
+  assert.ok(q('#include-list .codicon-eye'), '只显示规则行应使用 eye 图标');
+  assert.equal(
+    (q('#include-input') as HTMLInputElement).getAttribute('placeholder'), '新增规则，如 *.json',
+    '只显示输入框应提示示例',
+  );
+
+  // 新增只显示规则 → addInclude，且不影响排除区块
+  const iInput = q('#include-input') as HTMLInputElement;
+  iInput.value = '**/*.yml';
+  (q('#include-add') as HTMLElement).click();
+  assert.deepEqual(
+    { type: lastMsg().type, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'addInclude', rule: '**/*.yml' },
+    '添加只显示规则应上送 addInclude',
+  );
+  assert.equal(iItems().length, 2, '只显示本地列表应立即入列');
+  assert.equal(xRows().length, 1, '排除区块不受影响');
+
+  // 非法与重复：错误提示落在只显示区块，排除区块消息不受干扰
+  iInput.value = 'a,b';
+  (q('#include-add') as HTMLElement).click();
+  assert.match(q('#include-msg')?.textContent ?? '', /逗号|花括号/, '非法只显示规则应在本区块提示');
+  assert.equal(q('#exclude-msg')?.textContent, '', '排除区块消息不应被串扰');
+  iInput.value = '*.json';
+  (q('#include-add') as HTMLElement).click();
+  assert.match(q('#include-msg')?.textContent ?? '', /已存在/, '重复只显示规则应提示已存在');
+
+  // 编辑只显示规则：回填本区块输入框，↵ 保存 → updateInclude
+  (iItems()[0].querySelector('.x-edit') as HTMLElement).click();
+  assert.equal(iInput.value, '*.json', '点编辑应把规则回填到只显示输入框');
+  assert.ok(iItems()[0].classList.contains('on'), '编辑中的只显示规则行应高亮');
+  iInput.value = '*.jsonc';
+  iInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  assert.deepEqual(
+    { type: lastMsg().type, old: (lastMsg() as { old?: string }).old, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'updateInclude', old: '*.json', rule: '*.jsonc' },
+    '编辑态按 ↵ 应上送 updateInclude',
+  );
+
+  // 宿主渲染移除正在编辑的只显示规则 → 编辑态退出，排除区块编辑态不受影响
+  (iItems()[0].querySelector('.x-edit') as HTMLElement).click();
+  const xInput2 = q('#exclude-input') as HTMLInputElement;
+  (xRows()[0].querySelector('.x-edit') as HTMLElement).click();
+  assert.equal(xInput2.value, '**/dist/**', '排除区块编辑回填正常');
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render', nodes: [], scopeText: '', filterText: '',
+      rootName: '工作区根目录', roots: { current: null, workspace: null, recents: [] },
+      excludes: ['**/dist/**'], includes: ['**/*.yml'], allFilteredSelected: false,
+    },
+  }));
+  assert.ok(!doc.querySelector('#include-list .x-item.on'), '宿主移除编辑中的只显示规则后不应残留编辑态');
+  assert.equal(iInput.value, '', '编辑被移除后只显示输入框应清空回到新增态');
+  assert.equal(xInput2.value, '**/dist/**', '排除区块编辑态不受宿主重渲染影响');
+
+  // 删除只显示规则 → removeInclude
+  const row = iItems().find((n) => n.getAttribute('data-rule') === '**/*.yml')!;
+  (row.querySelector('.x-del') as HTMLElement).click();
+  assert.deepEqual(
+    { type: lastMsg().type, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'removeInclude', rule: '**/*.yml' },
+    '删除应上送 removeInclude',
+  );
+
+  // 只显示输入框内 esc 同样关闭面板
+  (iInput as HTMLElement).dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.ok(!q('#exclude-dd')?.classList.contains('on'), '只显示输入框 esc 应关闭面板');
   dom.window.close();
 });
 

@@ -22,6 +22,8 @@ export interface HostConfig {
   maxFileSizeMB: number;
   maxFiles: number;
   defaultExclude: string[];
+  /** 0.2.25：只显示规则（非空时文件树仅保留命中项，与排除规则同时生效）。 */
+  includeOnly: string[];
 }
 
 /** 一次 workspace.findFiles 建立的工作区文件全集条目（不含内容）。 */
