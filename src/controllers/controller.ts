@@ -389,11 +389,29 @@ export class PanelController {
     return null;
   }
 
+  /** 0.2.26：面板写入引发的配置变更事件由 ruleWriteDepth 拦截，避免双重扫描。 */
+  private ruleWriteDepth = 0;
+
+  /**
+   * settings.json 直接改规则（不经侧栏面板）→ 立即重扫使规则生效。
+   * 面板自身的写入（updateExcludeRules / updateIncludeRules）已显式 doScan，
+   * 写入期间到达的配置变更事件在此被忽略。
+   */
+  refreshForRuleChange(): void {
+    if (this.ruleWriteDepth > 0) return;
+    void this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+  }
+
   private async updateExcludeRules(rules: string[]): Promise<void> {
-    await vscode.workspace.getConfiguration('batchReplace').update(
-      'defaultExclude', rules, vscode.ConfigurationTarget.Global,
-    );
-    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    this.ruleWriteDepth += 1;
+    try {
+      await vscode.workspace.getConfiguration('batchReplace').update(
+        'defaultExclude', rules, vscode.ConfigurationTarget.Global,
+      );
+      await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    } finally {
+      this.ruleWriteDepth -= 1;
+    }
     this.postState(this.state.phase, ht('排除规则已更新'));
   }
 
@@ -448,10 +466,15 @@ export class PanelController {
   }
 
   private async updateIncludeRules(rules: string[]): Promise<void> {
-    await vscode.workspace.getConfiguration('batchReplace').update(
-      'includeOnly', rules, vscode.ConfigurationTarget.Global,
-    );
-    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    this.ruleWriteDepth += 1;
+    try {
+      await vscode.workspace.getConfiguration('batchReplace').update(
+        'includeOnly', rules, vscode.ConfigurationTarget.Global,
+      );
+      await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    } finally {
+      this.ruleWriteDepth -= 1;
+    }
     this.postState(this.state.phase, ht('只显示规则已更新'));
   }
 

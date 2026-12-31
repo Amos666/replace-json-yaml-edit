@@ -1859,6 +1859,66 @@ test('0.2.25 只显示规则：白名单过滤、与排除规则同时生效、�
   assert.ok(!controller.getSidebarFlat().some((f) => f.path === 'build/out.json'), '排除规则不随只显示规则删除而失效');
 });
 
+/* ── 0.2.26 settings.json 直接改规则（不经面板）→ 立即重扫生效 ── */
+test('0.2.26 配置变更监听：settings.json 直改规则立即生效，面板写入期间事件被忽略', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  write(wsRoot, 'src/index.ts', 'export {};\n');
+  write(wsRoot, 'deploy/values.yml', 'b: 2\n');
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.sidebarRefresh();
+  assert.ok(controller.getSidebarFlat().some((f) => f.path === 'config/app.yaml'), '初始应显示全部');
+
+  // 用户直接编辑 settings.json：只改配置，不发任何面板消息 → 树应自动跟随
+  stub.stubState.config['batchReplace.includeOnly'] = ['*.json'];
+  controller.refreshForRuleChange();
+  await until(
+    () => {
+      const rels = controller.getSidebarFlat().map((f) => f.path);
+      return rels.length > 0 && rels.every((p) => p.endsWith('.json'));
+    },
+    'settings.json 直改只显示规则应立即重扫生效',
+  );
+
+  // 同路径验证排除规则
+  stub.stubState.config['batchReplace.includeOnly'] = [];
+  stub.stubState.config['batchReplace.defaultExclude'] = ['**/aaa/**'];
+  controller.refreshForRuleChange();
+  await until(
+    () => !controller.getSidebarFlat().some((f) => f.path.startsWith('aaa/'))
+      && controller.getSidebarFlat().some((f) => f.path === 'config/app.yaml')
+      && controller.getSidebarFlat().some((f) => f.path === 'src/index.ts'),
+    'settings.json 直改排除规则应立即重扫生效（yaml/ts 回来、aaa/ 消失）',
+  );
+
+  // 守卫：面板写入进行中（ruleWriteDepth > 0）到达的配置事件不应再触发重扫
+  const depth = controller as unknown as { ruleWriteDepth: number };
+  depth.ruleWriteDepth = 1;
+  const flatBefore = controller.getSidebarFlat().length;
+  stub.stubState.config['batchReplace.includeOnly'] = ['*.json'];
+  controller.refreshForRuleChange();
+  await wait(150);
+  assert.equal(controller.getSidebarFlat().length, flatBefore, '面板写入期间的配置事件应被忽略（防双重扫描）');
+  depth.ruleWriteDepth = 0;
+  controller.refreshForRuleChange();
+  await until(
+    () => {
+      const rels = controller.getSidebarFlat().map((f) => f.path);
+      return rels.length > 0 && rels.every((p) => p.endsWith('.json'));
+    },
+    '写入结束后的事件应正常触发重扫',
+  );
+});
+
 /* ── 0.2.24 指令模板：宿主 globalState 持久化、非法项归一化与 init 下发 ── */
 test('0.2.24 指令模板：saveTemplates 持久化、归一化与 init 下发', async () => {
   setupFixtures();
@@ -2978,6 +3038,139 @@ test('0.2.25 webview 资源地址带 mtime 缓存穿透参数', async () => {
   );
   assert.match(html, /\?v=\d/, 'buildWebviewHtml 生成的资源地址应带 mtime 版本参数');
   assert.match(html, /sidebar\.js\?v=/, '侧栏 JS 地址应带版本参数');
+});
+
+/* ── 0.2.26 端到端全链路：真实侧栏 UI → 真实 SidebarViewProvider → 控制器 → 扫描 → 树回渲染。
+ * 复刻用户反馈场景（加 *.json 和 *.yaml 过滤）：与前述 controller 直调测试不同，
+ * 这里连 UI 输入、消息派发（SidebarViewProvider.onMessage）一起走真实代码，
+ * 生产 HTML 装配（含 ?v= 缓存穿透）也一并验证。 ── */
+test('0.2.26 端到端：侧栏输入 *.json / *.yaml 后树只留 json/yaml（真实 provider 接线）', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+  write(wsRoot, 'package.json', '{}\n');
+  write(wsRoot, 'README.md', '# demo\n');
+  write(wsRoot, 'src/index.ts', 'export {};\n');
+  write(wsRoot, 'src/app/config.json', '{}\n');
+  write(wsRoot, 'src/app/config.yaml', 'a: 1\n');
+  write(wsRoot, 'deploy/values.yml', 'b: 2\n');
+  write(wsRoot, 'docs/guide.yaml', 'c: 3\n');
+
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  const { SidebarViewProvider } = await import('../../src/controllers/sidebarView.ts');
+  const provider = new SidebarViewProvider(controller as never, '0.2.26', stub.Uri.file(repoRoot) as never);
+  controller.setTreeRefresh(() => provider.refresh());
+
+  // 侧栏与面板是两个 webview：侧栏消息入口单独记录，不与 stubState.webviewHandler（面板）混用
+  let sidebarHandler: ((m: AnyMsg) => void) | null = null;
+  const view = {
+    webview: {
+      options: {} as unknown,
+      cspSource: 'https://test/',
+      asWebviewUri: (u: unknown) => u,
+      html: '',
+      onDidReceiveMessage(cb: (m: AnyMsg) => void): { dispose(): void } {
+        sidebarHandler = (m) => { void cb(m); };
+        return { dispose() {} };
+      },
+      postMessage(m: AnyMsg): Promise<boolean> { stub.hostToUi(m); return Promise.resolve(true); },
+    },
+    visible: true,
+    onDidChangeVisibility(): { dispose(): void } { return { dispose() {} }; },
+  };
+  await provider.resolveWebviewView(view as never);
+  assert.match(
+    (view as unknown as { webview: { html: string } }).webview.html,
+    /sidebar\.js\?v=/,
+    'resolveWebviewView 装配的生产 HTML 应带缓存穿透参数',
+  );
+
+  // jsdom 跑真实 sidebar.js；postMessage 路由到侧栏专属 handler（模拟真实 WebviewView 通道）
+  const dom = new JSDOM(
+    (view as unknown as { webview: { html: string } }).webview.html,
+    {
+      runScripts: 'dangerously',
+      pretendToBeVisual: true,
+      beforeParse(window) {
+        (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+          postMessage: (m: AnyMsg) => {
+            stub.stubState.uiMessages.push(m);
+            if (sidebarHandler) sidebarHandler(m);
+            else stub.stubState.queuedToHost.push(m);
+          },
+        });
+      },
+    },
+  );
+  const w = dom.window as unknown as JSDOM['window'] & { MessageEvent: typeof MessageEvent };
+  stub.stubState.uiDeliver = (m) => {
+    w.dispatchEvent(new w.MessageEvent('message', { data: m }));
+  };
+  w.eval(fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8'));
+  const doc = w.document;
+  const q = (sel: string) => doc.querySelector(sel);
+  const fileRows = () => [...doc.querySelectorAll('#side-tree .tree-row[data-kind="file"]')] as HTMLElement[];
+  const paths = () => fileRows().map((r) => r.getAttribute('data-path'));
+
+  // 模拟面板 ready（真实入口：侧栏可见联动打开面板 → 面板 ready → 自动扫描 250ms）
+  await wait(50);
+  assert.equal(stub.stubState.panelCount, 1, '侧栏可见应联动打开编辑面板');
+  stub.uiToHost({ type: 'ready' });
+  await until(() => paths().length === 11, '自动扫描后首屏应显示全部 11 个文件（夹具 4 + 用户场景 7）');
+  assert.ok(paths().includes('README.md') && paths().includes('src/index.ts'),
+    '未配置时 md/ts 应显示');
+
+  // UI 里加只显示规则 *.json：真实输入框 → addInclude → provider → 控制器 → 重扫 → 树回渲染
+  (q('#btn-exclude') as HTMLElement).click();
+  const iInput = q('#include-input') as HTMLInputElement;
+  iInput.value = '*.json';
+  (q('#include-add') as HTMLElement).click();
+  await until(
+    () => paths().length === 3 && paths().every((p) => p?.endsWith('.json')),
+    '加 *.json 后树应只剩 3 个 json（md/ts/yaml 全部隐藏）',
+  );
+  assert.deepEqual([...paths()].sort(), ['config/app.json', 'package.json', 'src/app/config.json']);
+
+  // 再加 *.yaml（用户的确切规则）→ yaml/yml（同义扩展名）一起回来
+  iInput.value = '*.yaml';
+  (q('#include-add') as HTMLElement).click();
+  await until(() => paths().length === 9, '加 *.yaml 后 json+yaml/yml 共 9 个文件应显示');
+  assert.deepEqual([...paths()].sort(), [
+    'aaa/bbbb/xs1.yml', 'aaa/bbbb/xs2.yml', 'config/app.json', 'config/app.yaml', 'deploy/values.yml',
+    'docs/guide.yaml', 'package.json', 'src/app/config.json', 'src/app/config.yaml',
+  ], 'md/ts 应保持隐藏；*.yaml 应同义命中 .yml');
+  assert.deepEqual(
+    stub.stubState.config['batchReplace.includeOnly'], ['*.json', '*.yaml'],
+    '两条规则应写穿到用户设置',
+  );
+
+  // 排除 + 只显示同时生效（UI 里加排除 deploy/**）
+  const xInput = q('#exclude-input') as HTMLInputElement;
+  xInput.value = '**/deploy/**';
+  (q('#exclude-add') as HTMLElement).click();
+  await until(() => paths().length === 8, '排除 deploy 后应剩 8 个文件');
+  assert.ok(!paths().some((p) => p?.includes('deploy/')), '排除规则应与只显示规则同时生效');
+
+  // 面板清单回显：两条只显示规则 + 一条排除规则
+  const iRules = () => [...doc.querySelectorAll('#include-list .x-item')].map((n) => n.getAttribute('data-rule'));
+  const xRules = () => [...doc.querySelectorAll('#exclude-list .x-item')].map((n) => n.getAttribute('data-rule'));
+  await until(
+    () => iRules().length === 2 && iRules().includes('*.json') && iRules().includes('*.yaml')
+      && xRules().includes('**/deploy/**'),
+    '面板应回显全部已生效规则',
+  );
+
+  // 注脚版本（用户自检构建版本的入口）
+  assert.equal(q('#side-ver')?.textContent?.trim(), 'v0.2.26', '注脚应显示构建版本供用户自检');
+  dom.window.close();
 });
 
 /* ── 0.2.16 视觉对齐 VS Code 原生工作台：颜色 / 图标 / CSP 硬约束回归 ── */

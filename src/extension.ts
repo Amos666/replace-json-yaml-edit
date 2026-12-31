@@ -35,7 +35,13 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   controller.setTreeRefresh(() => sidebar.refresh());
   // 0.2.16：主题 / 字体变化联动 —— workbench.colorTheme 与 editor.font* 变化时推送 Webview 重绘。
+  // 0.2.26：settings.json 直接改排除 / 只显示规则（不经侧栏面板）→ 立即重扫生效。
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration('batchReplace.defaultExclude')
+      || e.affectsConfiguration('batchReplace.includeOnly')) {
+      controller.refreshForRuleChange();
+      return;
+    }
     if (e.affectsConfiguration('workbench.colorTheme')
       || e.affectsConfiguration('editor.fontFamily')
       || e.affectsConfiguration('editor.fontSize')
