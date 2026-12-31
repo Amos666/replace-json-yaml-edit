@@ -1557,8 +1557,8 @@ test('0.2.23 sidebarSelectFiltered 切换：一次全选、再次全部取消', 
   assert.ok(!allChecked.some((p) => p.startsWith('config/')), 'config 下文件不应被误勾选');
 });
 
-/* ── 0.2.23 默认排除：. 开头隐藏目录不进树，.env / .gitignore 等隐藏文件保留 ── */
-test('0.2.23 默认排除隐藏目录，保留隐藏文件', async () => {
+/* ── 0.2.23 默认排除：. 开头隐藏文件与隐藏目录都不进树（规则可在侧栏修改） ── */
+test('0.2.23 默认排除隐藏文件与隐藏目录', async () => {
   setupFixtures();
   stub.resetStub({ roots: [wsRoot] });
   write(wsRoot, '.hidden/x.yml', 'image: old:v1\n');
@@ -1579,8 +1579,8 @@ test('0.2.23 默认排除隐藏目录，保留隐藏文件', async () => {
   const rels = controller.getSidebarFlat().map((f) => f.path);
   assert.ok(!rels.includes('.hidden/x.yml'), '隐藏目录下的文件应被默认排除');
   assert.ok(!rels.includes('sub/.deep/y.yml'), '深层隐藏目录也应被排除');
-  assert.ok(rels.includes('.gitignore'), '隐藏文件 .gitignore 应保留（**/.*/** 不匹配无子路径的文件）');
-  assert.ok(rels.includes('.env'), '隐藏文件 .env 应保留');
+  assert.ok(!rels.includes('.gitignore'), '隐藏文件 .gitignore 应被默认排除（**/.* 规则）');
+  assert.ok(!rels.includes('.env'), '隐藏文件 .env 应被默认排除（**/.* 规则）');
 });
 
 /* ── 0.2.23 排除规则管理：新增 / 修改 / 删除持久化到 batchReplace.defaultExclude ── */
@@ -1600,10 +1600,10 @@ test('0.2.23 排除规则管理：新增、修改、删除与非法规则拦截'
   const controller = new PanelController(ctx as never);
   await controller.sidebarRefresh();
 
-  // 默认值（未自定义时）：内置 4 条，含隐藏目录排除
+  // 默认值（未自定义时）：内置 5 条，含隐藏目录与隐藏文件排除
   assert.deepEqual(
     controller.getSidebarExcludes(),
-    ['**/node_modules/**', '**/dist/**', '**/out/**', '**/.*/**'],
+    ['**/node_modules/**', '**/dist/**', '**/out/**', '**/.*/**', '**/.*'],
     '未自定义时应返回内置默认排除规则',
   );
 
@@ -2426,27 +2426,51 @@ test('0.2.23 侧栏排除规则面板与全选按钮切换态', async () => {
   (q('#exclude-add') as HTMLElement).click();
   assert.match(q('#exclude-msg')?.textContent ?? '', /不能为空/, '空规则应提示错误');
 
-  // 编辑第一条：进入编辑态 → 修改 → 确认上送 updateExclude
+  // 编辑第一条：规则回填底部输入框并选中（持久元素，不被列表重渲染打断），行高亮
   (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
-  const editRow = doc.querySelector('#exclude-list .x-item.editing') as HTMLElement;
-  assert.ok(editRow, '点编辑应进入编辑态');
-  const editInput = editRow.querySelector('.x-edit-input') as HTMLInputElement;
-  assert.equal(editInput.value, '**/node_modules/**', '编辑框应回填原规则');
-  editInput.value = '**/node_modules2/**';
-  (editRow.querySelector('.x-ok') as HTMLElement).click();
+  assert.equal(xInput.value, '**/node_modules/**', '点编辑应把规则回填到输入框');
+  assert.ok(xItems()[0].classList.contains('on'), '编辑中的规则行应高亮');
+  assert.equal(xInput.getAttribute('placeholder'), '修改规则，↵ 保存，esc 取消', '编辑态提示应切换');
+  assert.equal(q('#exclude-add')?.getAttribute('title'), '保存修改', '确认按钮应切为保存');
+  xInput.value = '**/node_modules2/**';
+  (q('#exclude-add') as HTMLElement).click();
   assert.deepEqual(
     { type: lastMsg().type, old: (lastMsg() as { old?: string }).old, rule: (lastMsg() as { rule?: string }).rule },
     { type: 'updateExclude', old: '**/node_modules/**', rule: '**/node_modules2/**' },
-    '确认应上送 updateExclude（old + 新规则）',
+    '保存应上送 updateExclude（old + 新规则）',
   );
+  assert.equal(xInput.value, '', '保存后输入框应清空并回到新增态');
+  assert.equal(q('#exclude-add')?.getAttribute('title'), '添加规则', '确认按钮应切回添加');
 
-  // 取消编辑不发送消息
+  // ↵ 保存编辑、esc 取消编辑（编辑态键位）
   (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
-  (doc.querySelector('#exclude-list .x-item.editing .x-cancel') as HTMLElement).click();
-  assert.ok(!doc.querySelector('#exclude-list .x-item.editing'), '取消后退出编辑态');
+  xInput.value = '**/node3/**';
+  xInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  assert.deepEqual(
+    { type: lastMsg().type, rule: (lastMsg() as { rule?: string }).rule },
+    { type: 'updateExclude', rule: '**/node3/**' },
+    '编辑态按 ↵ 应保存修改',
+  );
+  (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
+  assert.equal(xInput.value, '**/node3/**', '再次点编辑应回填当前规则');
+  xInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(xInput.value, '', 'esc 应取消编辑并清空输入框');
+  assert.ok(!xItems()[0].classList.contains('on'), '取消后行高亮应移除');
 
-  // 删除第二条规则 → removeExclude
-  (xItems()[1].querySelector('.x-del') as HTMLElement).click();
+  // 宿主渲染把正在编辑的规则移除 → 编辑态自动退出（不留幽灵编辑行）
+  (xItems()[0].querySelector('.x-edit') as HTMLElement).click();
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render', nodes: [], scopeText: '', filterText: '',
+      rootName: '工作区根目录', roots: { current: null, workspace: null, recents: [] },
+      excludes: ['**/dist/**'], allFilteredSelected: false,
+    },
+  }));
+  assert.ok(!doc.querySelector('#exclude-list .x-item.on'), '宿主移除编辑中的规则后不应残留编辑态');
+
+  // 删除规则 → removeExclude（编辑中的规则被删除时同样退出编辑态）
+  const distRow = xItems().find((n) => (n.getAttribute('data-rule') === '**/dist/**'))!;
+  (distRow.querySelector('.x-del') as HTMLElement).click();
   assert.deepEqual(
     { type: lastMsg().type, rule: (lastMsg() as { rule?: string }).rule },
     { type: 'removeExclude', rule: '**/dist/**' },

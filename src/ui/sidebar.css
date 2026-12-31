@@ -201,6 +201,8 @@ button { cursor: pointer; }
 .q-title { flex: 1; min-width: 0; font-weight: 600; font-size: 0.92em; }
 .x-list { max-height: 200px; overflow: auto; padding: 2px 0; }
 .x-item { display: flex; align-items: center; gap: 4px; height: var(--ctl-h); padding: 0 6px; }
+.x-item.on { background: var(--c-menu-sel); color: var(--c-menu-sel-fg); }
+.x-item.on .codicon, .x-item.on .x-rule { color: inherit; }
 .x-item .codicon { color: var(--c-icon); flex: none; }
 .x-item .x-rule {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -208,12 +210,6 @@ button { cursor: pointer; }
 }
 .x-item .filter-clear { width: var(--row-h); height: var(--row-h); }
 .x-item .filter-clear:hover { background: var(--c-hover); color: var(--c-fg); }
-.x-item .x-edit-input {
-  flex: 1; min-width: 0; height: var(--row-h); padding: 0 4px;
-  background: var(--c-in-bg); color: var(--c-in-fg);
-  border: 1px solid var(--c-in-border); border-radius: var(--radius-sm); outline: none;
-}
-.x-item .x-edit-input:focus { border-color: var(--c-focus); }
 .x-add { display: flex; align-items: center; gap: 4px; padding: 4px 6px 0; }
 .x-add .q-input {
   flex: 1; min-width: 0; height: var(--ctl-h); padding: 0 4px;

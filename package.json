@@ -223,9 +223,10 @@
             "**/node_modules/**",
             "**/dist/**",
             "**/out/**",
-            "**/.*/**"
+            "**/.*/**",
+            "**/.*"
           ],
-          "description": "Glob patterns excluded from the workspace file scan. The default also excludes dot-prefixed hidden folders (and their contents), while hidden files like .env stay editable."
+          "description": "Glob patterns excluded from the workspace file scan. The default excludes dot-prefixed hidden files and folders (and folder contents); add, edit or remove these rules in the sidebar \"Exclude rules\" panel."
         },
         "batchReplace.maxFiles": {
           "type": "number",

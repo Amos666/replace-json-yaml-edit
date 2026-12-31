@@ -295,7 +295,7 @@ export const EN: Record<string, string> = {
   '扩展名': 'Extension',
   '扩展名策略（文本 sed）': 'Extension policy (text sed)',
   '扫描已取消': 'Scan canceled',
-  '扫描文件树时排除的 glob（默认含 node_modules / dist / 隐藏目录等）。可在侧栏「排除规则」面板添加或修改。': 'Globs excluded from the file-tree scan (defaults include node_modules / dist / hidden folders). Add or edit them in the sidebar "Exclude rules" panel.',
+  '扫描文件树时排除的 glob（默认排除 node_modules / dist / 以 . 开头的隐藏文件与目录）。可在侧栏「排除规则」面板添加或修改。': 'Globs excluded from the file-tree scan (by default node_modules / dist / dot-prefixed hidden files and folders). Add or edit them in the sidebar "Exclude rules" panel.',
   '扫描根目录已切换为：{dir}': 'Scan root folder changed to: {dir}',
   '批量修改': 'Batch Edit',
   '批量选择操作（仅作用于当前筛选视图）': 'Batch selection actions (current filter view only)',
