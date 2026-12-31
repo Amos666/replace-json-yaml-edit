@@ -100,6 +100,17 @@ export function renameTemplate(id, name) {
   return { ok: true };
 }
 
+/** 用当前指令脚本覆盖指定模板（保留名称与顺序；模板后续更新用）。 */
+export function overwriteTemplate(id, script) {
+  const list = userTemplates();
+  const tp = list.find(function (x) { return x.id === id; });
+  if (!tp) return false;
+  tp.script = String(script);
+  tp.ts = Date.now();
+  setTemplates(list);
+  return true;
+}
+
 export function deleteTemplate(id) {
   setTemplates(userTemplates().filter(function (x) { return x.id !== id; }));
 }

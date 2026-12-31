@@ -32,6 +32,7 @@ export function showTemplates() {
         '</button>';
       if (!tp.builtin) {
         html += '<span class="tpl-actions">' +
+          '<button type="button" class="icon-btn" data-action="tpl-overwrite" data-id="' + esc(tp.id) + '" aria-label="' + t('覆盖为当前指令') + '" title="' + t('覆盖为当前指令') + '">' + ic('save-as') + '</button>' +
           '<button type="button" class="icon-btn" data-action="tpl-rename" data-id="' + esc(tp.id) + '" aria-label="' + t('重命名') + '" title="' + t('重命名') + '">' + ic('pencil') + '</button>' +
           '<button type="button" class="icon-btn" data-action="tpl-delete" data-id="' + esc(tp.id) + '" aria-label="' + t('删除') + '" title="' + t('删除') + '">' + ic('trash') + '</button>' +
           '</span>';

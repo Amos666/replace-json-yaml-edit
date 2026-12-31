@@ -1100,9 +1100,11 @@ test('0.2.8 UI 对齐原型：副标题镜像、带行号编辑器、约束块�
   assert.ok(w.document.querySelector('#yq-hl'), '应有语法高亮影子层');
   const ta = w.document.querySelector('#yq-input') as HTMLTextAreaElement | null;
   assert.ok(ta && /timeout = 45/.test(ta.value), 'textarea 应含表达式内容');
-  // 语言标签 + 0.2.24 指令模板按钮（载入示例升级为模板库）
+  // 语言标签 + 0.2.24 指令模板按钮（载入示例升级为模板库；样式与「添加」按钮一致）
   assert.ok(/yq v4/.test(w.document.body.textContent || ''), '应显示 yq v4 语言标签');
-  assert.ok(w.document.querySelector('[data-action="show-templates"]'), '应有指令模板按钮');
+  const tplBtn = w.document.querySelector('[data-action="show-templates"]');
+  assert.ok(tplBtn, '应有指令模板按钮');
+  assert.ok((tplBtn as HTMLElement).classList.contains('btn-primary'), '指令模板按钮应与「添加」按钮同为 btn-primary 样式');
   assert.equal(w.document.querySelector('[data-action="load-example"]'), null, '不应再有载入示例按钮');
   // 约束块
   assert.ok(w.document.querySelector('.constraints'), '应有兼容性与结果约束块');
@@ -1417,10 +1419,25 @@ test('0.2.24 指令模板：自定义模板保存、覆盖确认、重命名与�
   assert.equal(first.templates[0].name, '我的模板');
   assert.equal(first.templates[0].engine, 'structured');
   assert.equal(first.templates[0].script, YQ_SAMPLE, '模板应保存当前 yq 脚本全文');
-  // 清单立即出现用户模板行 + 编辑/删除按钮
+  // 清单立即出现用户模板行 + 覆盖/删除按钮
   const row = w.document.querySelector('[data-action="tpl-load"][data-id="' + first.templates[0].id + '"]');
   assert.ok(row, '保存后清单应立即出现该模板');
   assert.ok(w.document.querySelector('[data-action="tpl-delete"]'), '用户模板应有删除按钮');
+
+  // 行内「覆盖为当前指令」：改当前脚本 → 点覆盖 → 模板脚本被更新（id/名称不变）
+  assert.ok(w.document.querySelector('[data-action="tpl-overwrite"]'), '用户模板应有覆盖为当前指令按钮');
+  w.eval("document.getElementById('yq-input').value = '.a.b = 1';");
+  w.eval("document.getElementById('yq-input').dispatchEvent(new Event('input', { bubbles: true }));");
+  w.eval("document.querySelector('[data-action=\"tpl-overwrite\"]')?.click();");
+  await until(() => {
+    const last = [...posted].reverse().find((m) => m.type === 'saveTemplates') as AnyMsg & { templates: AnyMsg[] } | undefined;
+    return last !== undefined && last.templates[0]?.script === '.a.b = 1';
+  }, '覆盖按钮应把当前脚本写回模板');
+  const updated = [...posted].reverse().find((m) => m.type === 'saveTemplates') as AnyMsg & { templates: AnyMsg[] };
+  assert.equal(updated.templates.length, 1, '覆盖仍应只有 1 条模板');
+  assert.equal(updated.templates[0].id, first.templates[0].id, '覆盖应保留原模板 id');
+  assert.equal(updated.templates[0].name, '我的模板', '覆盖不改模板名');
+  assert.ok(/已更新模板/.test(w.document.getElementById('toast')?.textContent || ''), '覆盖后应有更新提示');
 
   // 同名再保存 → 覆盖确认 → 确认后仍只有 1 条（id 不变，脚本更新）
   w.eval("document.getElementById('tpl-name-input').value = '我的模板';");

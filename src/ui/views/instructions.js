@@ -439,7 +439,7 @@ export function renderInstructions() {
     syncHtml +
     '<span class="spacer"></span>' +
     '<button type="button" class="btn btn-primary btn-sm" data-action="add-ins">' + ic('add') + ' ' + tr('添加') + (eng === 'structured' ? (S.insSubMode === 'expr' ? tr('指令') : tr('操作')) : tr('指令')) + '</button>' +
-    '<button type="button" class="btn btn-sm" data-action="show-templates">' + ic('library') + ' ' + tr('指令模板') + '</button>' +
+    '<button type="button" class="btn btn-primary btn-sm" data-action="show-templates">' + ic('library') + ' ' + tr('指令模板') + '</button>' +
     '</div>';
   if (eng === 'text') {
     if (S.textSubMode === 'sed') {

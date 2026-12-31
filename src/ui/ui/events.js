@@ -62,6 +62,7 @@ import {
   deleteTemplate,
   findSameName,
   findTemplate,
+  overwriteTemplate,
   renameTemplate,
   saveTemplate,
   userTemplates,
@@ -514,6 +515,17 @@ export function onClick(e) {
       break;
     }
     case 'tpl-save': saveTplFromInput(); break;
+    case 'tpl-overwrite': {
+      // 0.2.24 反馈：模板行上的「覆盖为当前指令」= 后续更新模板的快捷入口
+      const tpl = findTemplate(t.getAttribute('data-id'));
+      if (!tpl || tpl.builtin) break;
+      const script = currentScript();
+      if (!script.trim()) { toast(tr('当前指令为空，没有可保存的内容')); break; }
+      overwriteTemplate(tpl.id, script);
+      toast(tr('已更新模板「{name}」', { name: tpl.name }));
+      showTemplates();
+      break;
+    }
     case 'tpl-rename': {
       S.tplEditId = t.getAttribute('data-id') || '';
       showTemplates();
