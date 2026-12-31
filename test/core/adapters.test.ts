@@ -482,3 +482,48 @@ test('0.2.7 严格策略：insert 目标已存在 → 跳过并记账', () => {
   assert.equal(applyPatches(before, strict.patches), before, '严格 insert 已存在应跳过');
   assert.ok(strict.parseErrors?.some((m) => m.includes('严格新增')));
 });
+
+/* ── 0.2.29：新增（未指定值类型）按字面量形态推断，数字/布尔/null 不再写成带引号字符串 ── */
+test('0.2.29 JSON 新增 key 未指定值类型：数字写裸值，与修改已有值一致', () => {
+  const missing = '{\n  "bb": {\n    "cc": 1\n  }\n}\n';
+  const add = planJsonc(missing, [structured('i1', 'set', '$.bb.aa', '2000')]);
+  const out = applyPatches(missing, add.patches);
+  assert.ok(out.includes('"aa": 2000'), `新增数字应不带引号：${out}`);
+  assert.ok(!out.includes('"aa": "2000"'), '新增数字不应被当字符串加引号');
+
+  const exist = '{\n  "bb": {\n    "aa": 1000\n  }\n}\n';
+  const upd = planJsonc(exist, [structured('i2', 'set', '$.bb.aa', '2000')]);
+  assert.ok(applyPatches(exist, upd.patches).includes('"aa": 2000'), '修改已有数字值应保持数字');
+
+  const str = planJsonc(missing, [structured('i3', 'set', '$.bb.aa', '2000', 'string')]);
+  assert.ok(applyPatches(missing, str.patches).includes('"aa": "2000"'), '显式 string 仍应加引号');
+
+  const insertIns = planJsonc(missing, [structured('i4', 'insert', '$.bb.aa', '2000')]);
+  assert.ok(applyPatches(missing, insertIns.patches).includes('"aa": 2000'), 'insert 未指定类型同样按字面量推断');
+});
+
+test('0.2.29 JSON 新增 key 未指定值类型：布尔 / null / 对象按字面量', () => {
+  const before = '{\n  "a": 1\n}\n';
+  const boolOut = applyPatches(before, planJsonc(before, [structured('i1', 'set', '$.flag', 'true')]).patches);
+  assert.ok(boolOut.includes('"flag": true'), boolOut);
+  const nullOut = applyPatches(before, planJsonc(before, [structured('i2', 'set', '$.v', 'null')]).patches);
+  assert.ok(nullOut.includes('"v": null'), nullOut);
+  const objOut = applyPatches(before, planJsonc(before, [structured('i3', 'set', '$.o', '{"x":1}')]).patches);
+  assert.ok(objOut.includes('"o": {\n    "x": 1\n  }'), objOut);
+
+  const wordOut = applyPatches(before, planJsonc(before, [structured('i4', 'set', '$.w', 'hello')]).patches);
+  assert.ok(wordOut.includes('"w": "hello"'), `普通文本仍应按字符串：${wordOut}`);
+});
+
+test('0.2.29 YAML 新增 key 未指定值类型：数字 / 布尔写裸值', () => {
+  const before = 'bb:\n  cc: 1\n';
+  const numOut = applyPatches(before, planYaml(before, [structured('i1', 'set', '$.bb.aa', '2000')]).patches);
+  assert.ok(numOut.includes('aa: 2000'), numOut);
+  assert.ok(!numOut.includes('aa: "2000"'), 'YAML 新增数字不应加引号');
+
+  const boolOut = applyPatches(before, planYaml(before, [structured('i2', 'set', '$.bb.ok', 'true')]).patches);
+  assert.ok(boolOut.includes('ok: true'), boolOut);
+
+  const strOut = applyPatches(before, planYaml(before, [structured('i3', 'set', '$.bb.name', 'hello')]).patches);
+  assert.ok(strOut.includes('name: "hello"'), `普通文本按字符串（既有 JSON 风格引号）：${strOut}`);
+});

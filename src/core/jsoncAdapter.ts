@@ -1,7 +1,7 @@
 import * as jsonc from 'jsonc-parser';
 import type { Instruction, Match, MinimalPatch, Seg, ValueType } from './types.ts';
 import { compilePath, pathToString, type PathToken } from './pathLang.ts';
-import { evalExpr, getPathValue } from './expression.ts';
+import { evalExpr, getPathValue, inferLiteralType } from './expression.ts';
 
 export interface StructPlanResult {
   patches: MinimalPatch[];
@@ -349,9 +349,13 @@ export function planJsonc(text: string, instructions: Instruction[], docValue?: 
         }
         value = r.value;
       } else {
+        // 0.2.29：目标不存在（insert / 宽松 set 的新增分支）且未显式指定值类型时，
+        // 「沿用旧值类型」没有旧值可沿用，按字面量形态推断；否则 2000 会被当字符串写成 "2000"，
+        // 与修改路径（沿用旧节点类型，数字不带引号）不一致。
+        const effType = ins.valueType ?? (node === undefined ? inferLiteralType(ins.value) : oldType);
         try {
-          value = parseValue(ins.value, ins.valueType, oldType);
-          literal = bigIntLiteral(ins.value, ins.valueType ?? oldType);
+          value = parseValue(ins.value, effType, oldType);
+          literal = bigIntLiteral(ins.value, effType);
         } catch (e) {
           parseErrors.push(`指令 ${ins.id} 的值无法解析：${(e as Error).message}（已跳过）`);
           continue;

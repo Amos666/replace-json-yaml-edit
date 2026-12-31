@@ -2,7 +2,7 @@ import { parseAllDocuments, LineCounter, isScalar, isMap, isSeq, isAlias } from 
 import type { Document, Scalar, Node as YamlNode } from 'yaml';
 import type { Instruction, Match, MinimalPatch, Seg, ValueType } from './types.ts';
 import { compilePath, pathToString, type PathToken } from './pathLang.ts';
-import { evalExpr, getPathValue } from './expression.ts';
+import { evalExpr, getPathValue, inferLiteralType } from './expression.ts';
 
 export interface StructPlanResult {
   patches: MinimalPatch[];
@@ -138,7 +138,8 @@ function insertMissingPatch(
   if (segs.length === 0) return null;
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const unit = yamlBaseUnit(text);
-  const type = ins.valueType ?? 'string';
+  // 0.2.29：新增没有旧值类型可沿用，未显式指定时按字面量形态推断，数字/布尔/null 不再加引号
+  const type = ins.valueType ?? inferLiteralType(ins.value);
   let value: unknown;
   try {
     value = parseValue(ins.value, type, 'string');

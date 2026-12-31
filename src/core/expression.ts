@@ -75,6 +75,26 @@ function coerceLiteral(raw: string | undefined, vt: ValueType): unknown {
   }
 }
 
+/**
+ * 新增节点（无旧值可沿用）且未显式指定值类型时，按值的字面量形态推断类型：
+ * true/false → boolean、null → null、数字 → number、合法 JSON 对象/数组 → object/array，其余 string。
+ * 与 yq 裸字面量语义一致；避免「沿用旧值类型」在目标不存在时回落 string，
+ * 把 2000 写成带引号的 "2000"（0.2.29：修改路径沿用旧节点类型写数字，新增却写字符串）。
+ */
+export function inferLiteralType(raw: string | undefined): ValueType {
+  const s = (raw ?? '').trim();
+  if (s === 'true' || s === 'false') return 'boolean';
+  if (s === 'null') return 'null';
+  if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(s)) return 'number';
+  if (s.startsWith('{') || s.startsWith('[')) {
+    try {
+      const v: unknown = JSON.parse(s);
+      if (v !== null && typeof v === 'object') return Array.isArray(v) ? 'array' : 'object';
+    } catch { /* 非法 JSON 按字符串 */ }
+  }
+  return 'string';
+}
+
 function compare(a: unknown, b: unknown, op: CondOp): boolean {
   switch (op) {
     case 'exists': case 'notExists': return true; // 由调用处按 found 判定
