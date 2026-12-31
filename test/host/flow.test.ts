@@ -2874,6 +2874,78 @@ test('0.2.25 侧栏只显示规则面板：双区块独立管理、校验互不�
   dom.window.close();
 });
 
+/* ── 0.2.25 树全展开/全折叠切换按钮：一次全展开，再点全折叠，随手风同步 ── */
+test('0.2.25 侧栏树全展开/全折叠切换按钮', async () => {
+  const { fillWebviewTemplate } = await import('../../src/controllers/html.ts');
+  const html = fillWebviewTemplate(
+    { asWebviewUri: (u: unknown) => u, cspSource: 'https://test/' } as never,
+    stub.Uri.file(repoRoot) as never,
+    fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.html'), 'utf8'),
+    'sidebar',
+  );
+  const sidebarScript = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'sidebar.js'), 'utf8');
+  const posted: AnyMsg[] = [];
+  const dom = new JSDOM(html, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+        postMessage: (m: AnyMsg) => { posted.push(m); },
+      });
+    },
+  });
+  const w = dom.window as unknown as JSDOM['window'] & { MessageEvent: typeof MessageEvent };
+  w.eval(sidebarScript);
+  const doc = w.document;
+  const q = (sel: string) => doc.querySelector(sel);
+  const dirRows = () => [...doc.querySelectorAll('#side-tree .tree-row[data-kind="dir"]')] as HTMLElement[];
+  const nodes = [
+    {
+      kind: 'dir', path: 'a', name: 'a', checked: false,
+      children: [
+        {
+          kind: 'dir', path: 'a/b', name: 'b', checked: false,
+          children: [{ kind: 'file', path: 'a/b/c.yml', name: 'c.yml', ext: 'yml', checked: false, applicable: true, changeCount: 0 }],
+        },
+        { kind: 'file', path: 'a/x.yml', name: 'x.yml', ext: 'yml', checked: false, applicable: true, changeCount: 0 },
+      ],
+    },
+    { kind: 'file', path: 'top.yml', name: 'top.yml', ext: 'yml', checked: false, applicable: true, changeCount: 0 },
+  ];
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: {
+      type: 'render', nodes, scopeText: '', filterText: '',
+      rootName: '工作区根目录', roots: { current: null, workspace: null, recents: [] },
+      excludes: [], includes: [], allFilteredSelected: false,
+    },
+  }));
+
+  // 初始全展开：嵌套目录行都可见，按钮为 collapse-all /「全部折叠」
+  assert.equal(dirRows().length, 2, '初始应渲染 2 个目录行（全展开）');
+  assert.ok(q('#btn-tree-fold .codicon-collapse-all'), '全展开态按钮应为 collapse-all 图标');
+  assert.equal(q('#btn-tree-fold')?.getAttribute('title'), '全部折叠', '全展开态提示应为全部折叠');
+
+  // 点击 → 全折叠：只剩顶层目录行，右箭头，按钮切为 expand-all /「全部展开」
+  (q('#btn-tree-fold') as HTMLElement).click();
+  assert.equal(dirRows().length, 1, '全折叠后应只渲染顶层目录行');
+  assert.ok(q('#side-tree .tree-row[data-kind="dir"] .twisty .codicon-chevron-right'), '折叠行应显示右箭头');
+  assert.ok(q('#btn-tree-fold .codicon-expand-all'), '全折叠态按钮应为 expand-all 图标');
+  assert.equal(q('#btn-tree-fold')?.getAttribute('title'), '全部展开', '全折叠态提示应为全部展开');
+
+  // 再点 → 全展开恢复
+  (q('#btn-tree-fold') as HTMLElement).click();
+  assert.equal(dirRows().length, 2, '再次点击应恢复全展开');
+  assert.ok(q('#btn-tree-fold .codicon-collapse-all'), '按钮应切回 collapse-all');
+
+  // 手动折叠单个目录 → 按钮同步为可全展开态；再点按钮恢复全展开
+  (doc.querySelector('#side-tree .tree-row[data-path="a"] .twisty') as HTMLElement).click();
+  assert.equal(dirRows().length, 1, '手动折叠 a 后只剩顶层目录行');
+  assert.ok(q('#btn-tree-fold .codicon-expand-all'), '手动折叠后按钮应同步为 expand-all');
+  (q('#btn-tree-fold') as HTMLElement).click();
+  assert.equal(dirRows().length, 2, '点按钮应全展开（含手动折叠的目录）');
+  dom.window.close();
+});
+
 /* ── 0.2.16 视觉对齐 VS Code 原生工作台：颜色 / 图标 / CSP 硬约束回归 ── */
 const uiDir = path.join(repoRoot, 'src', 'ui');
 const stripCssComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');

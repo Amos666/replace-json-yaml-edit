@@ -14,7 +14,7 @@
   var selAllEl = $('filter-select-all');
   var ctx = $('ctx');
   var dd = $('root-dd'), qEl = $('root-q'), listEl = $('root-list');
-  var xdd = $('exclude-dd'), btnExclude = $('btn-exclude');
+  var xdd = $('exclude-dd'), btnExclude = $('btn-exclude'), btnFold = $('btn-tree-fold');
   var nodes = [], byPath = {}, collapsed = {}, currentPath = null, ctxPath = null, filterTimer = null;
   var roots = { current: null, workspace: null, recents: [] }, ddItems = [], ddIndex = 0;
   var allFilteredSelected = false;
@@ -38,6 +38,8 @@
     '过滤文件': 'Filter files',
     '全选过滤命中的文件': 'Select all filtered files',
     '取消全选过滤命中': 'Deselect all filtered files',
+    '全部展开': 'Expand all',
+    '全部折叠': 'Collapse all',
     '排除规则': 'Exclude rules',
     '文件显示规则': 'File display rules',
     '只显示规则': 'Show-only rules',
@@ -153,7 +155,35 @@
       });
     })(nodes, 0);
     treeEl.innerHTML = html;
+    syncFoldBtn();
   }
+  /* 0.2.25 全展开/全折叠切换：树里还有折叠的目录 → 点了全展开（expand-all 图标）；否则点了全折叠 */
+  function allDirPaths() {
+    var out = [];
+    (function walk(list) {
+      (list || []).forEach(function (n) {
+        if (n.kind === 'dir') { out.push(n.path); walk(n.children || []); }
+      });
+    })(nodes);
+    return out;
+  }
+  function syncFoldBtn() {
+    if (!btnFold) return;
+    var anyCollapsed = allDirPaths().some(function (p) { return collapsed[p]; });
+    var zh = anyCollapsed ? '全部展开' : '全部折叠';
+    btnFold.setAttribute('data-i18n-title', zh);
+    btnFold.setAttribute('data-i18n-aria', zh);
+    btnFold.setAttribute('title', tr(zh));
+    btnFold.setAttribute('aria-label', tr(zh));
+    btnFold.innerHTML = ico(anyCollapsed ? 'expand-all' : 'collapse-all');
+  }
+  btnFold.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var dirs = allDirPaths();
+    if (dirs.some(function (p) { return collapsed[p]; })) collapsed = {};
+    else dirs.forEach(function (p) { collapsed[p] = true; });
+    renderTree();
+  });
   function scopeHtml(text) {
     var zh = /^(.*?)·\s*已选\s*(\d+)\/(\d+)\s*个文件$/.exec(text || '');
     if (zh) return esc(zh[1].trim()) + ' · ' + tr('已选') + ' <b>' + zh[2] + '</b>/<b>' + zh[3] + '</b>' + tr(' 个文件');

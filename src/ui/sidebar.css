@@ -187,6 +187,13 @@ button { cursor: pointer; }
 }
 .filter-exclude:hover { background: var(--c-hover); color: var(--c-fg); }
 .filter-exclude[aria-expanded="true"] { color: var(--c-fg); }
+.filter-fold {
+  flex: none; width: var(--row-h); height: var(--row-h);
+  display: grid; place-items: center;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--c-muted);
+}
+.filter-fold:hover { background: var(--c-hover); color: var(--c-fg); }
 
 /* ── 4b. 显示规则下拉（排除 + 只显示，Quick Pick 观感，固定定位对齐 ctx 菜单） ── */
 .xdd {
