@@ -28,10 +28,10 @@ import {
 } from './scan.ts';
 import { collectPreviewNodes, linePathsOf } from '../core/nodePaths.ts';
 import {
-  applyExpressionSet, buildEquivalentGlob, createInitialState, normalizeTemplates, toInitPayload, toTreePayload,
+  applyExpressionSet, buildEquivalentGlob, createInitialState, finalizeExportSet, normalizeTemplates, toInitPayload, toTreePayload,
 } from './state.ts';
 import { DISPLAY_NAME } from './types.ts';
-import type { HostState, TextCacheEntry } from './types.ts';
+import type { ExpressionSetV3, HostState, TextCacheEntry } from './types.ts';
 import type { SelectionState } from '../core/types.ts';
 import {
   LOCALE_KEY, ht, normalizePref, resolveLocale, setHostLocale, setLocalePref,
@@ -69,6 +69,8 @@ interface ScanOptions {
   refreshFiles: boolean;
   clearCache: boolean;
   sendInit: boolean;
+  /** 0.2.30：本次 init 的过滤条件来自刚导入的表达式集，面板本地条件应让位（防止 setFilter 覆盖回去）。 */
+  initFilterReset?: boolean;
 }
 
 interface WebviewClient {
@@ -748,7 +750,7 @@ export class PanelController {
         ? ht('文件数已达到上限 {max}，列表可能不完整；请用筛选条件缩小范围，或在设置中调高 batchReplace.maxFiles。', { max: cfg.maxFiles })
         : undefined;
       if (opts.sendInit) {
-        this.post({ type: 'init', payload: toInitPayload(this.state, this.readTemplates()) });
+        this.post({ type: 'init', payload: toInitPayload(this.state, this.readTemplates(), { filterReset: opts.initFilterReset === true }) });
         this.postDiffs();
         if (truncMsg) this.postState('results', truncMsg);
       } else {
@@ -959,13 +961,45 @@ export class PanelController {
   }
 
   /** 以 dir 为扫描根重扫，并记入「最近使用」。dir 等于工作区根时回到默认（scopeRoot=null）。 */
-  private async applyScopeRoot(dir: string): Promise<void> {
+  private async applyScopeRoot(
+    dir: string,
+    opts: { sendInit?: boolean; initFilterReset?: boolean } = {},
+  ): Promise<void> {
     const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     this.state.scopeRoot = ws && dir === ws ? null : dir;
     this.textCache.clear();
-    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: false });
+    await this.doScan({
+      refreshFiles: true, clearCache: true, sendInit: opts.sendInit === true,
+      initFilterReset: opts.initFilterReset === true,
+    });
     await this.pushRecentRoot(dir);
     this.postState(this.state.phase, ht('扫描根目录已切换为：{dir}', { dir }));
+  }
+
+  /**
+   * 0.2.30：恢复表达式集里保存的扫描根目录。目录存在 → applyScopeRoot（含扫描，可带 init）；
+   * 不存在 → 保留当前根目录并把提示写进 warnings。返回是否已恢复。
+   */
+  private async restoreSetRoot(
+    set: ExpressionSetV3,
+    warnings: string[],
+    opts: { sendInit?: boolean; initFilterReset?: boolean } = {},
+  ): Promise<boolean> {
+    const savedRoot = (set.scopeRoot ?? '').trim();
+    if (!savedRoot) return false;
+    let isDir = false;
+    try {
+      const st = await vscode.workspace.fs.stat(vscode.Uri.file(savedRoot));
+      isDir = (st.type & vscode.FileType.Directory) !== 0;
+    } catch {
+      isDir = false;
+    }
+    if (!isDir) {
+      warnings.push(ht('表达式集的根目录不存在，保留当前根目录：{dir}', { dir: savedRoot }));
+      return false;
+    }
+    await this.applyScopeRoot(savedRoot, opts);
+    return true;
   }
 
   /** 恢复默认：以 VS Code 打开的工作区根目录扫描。 */
@@ -1180,14 +1214,20 @@ export class PanelController {
     if (!result) return;
     applyExpressionSet(this.state, result.set);
     this.textCache.clear();
+    // 0.2.30：恢复集内根目录（目录存在才切；不存在保留当前根并提示）。
+    // init 带 filterReset：面板本地持久化的过滤条件让位，防止旧条件被 setFilter 发回覆盖。
+    const restored = await this.restoreSetRoot(result.set, result.warnings, { sendInit: true, initFilterReset: true });
+    if (!restored) {
+      await this.doScan({ refreshFiles: true, clearCache: true, sendInit: true, initFilterReset: true });
+    }
     if (result.warnings.length) {
       void vscode.window.showInformationMessage(ht('{name}：{msg}', { name: DISPLAY_NAME, msg: result.warnings.join(' ') }));
     }
-    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: true });
   }
 
   private async onExport(data: unknown): Promise<void> {
-    const result = await exportExpressionSet(data);
+    // 0.2.30：根目录/过滤条件取宿主权威值；勾选状态（overrides）不随集导出。
+    const result = await exportExpressionSet(finalizeExportSet(data, this.state));
     if (!result) return;
     void vscode.window.showInformationMessage(
       result.warnings.length
@@ -1296,7 +1336,14 @@ export class PanelController {
     this.textCache.clear();
     const { client } = await this.ensureClient();
     await this.waitReady(client);
-    await this.doScan({ refreshFiles: true, clearCache: true, sendInit: true });
+    // 0.2.30：同样恢复集内根目录；init 带 filterReset 让面板本地条件让位。
+    const restored = await this.restoreSetRoot(result.set, result.warnings, { sendInit: true, initFilterReset: true });
+    if (!restored) {
+      await this.doScan({ refreshFiles: true, clearCache: true, sendInit: true, initFilterReset: true });
+    }
+    if (result.warnings.length) {
+      void vscode.window.showInformationMessage(ht('{name}：{msg}', { name: DISPLAY_NAME, msg: result.warnings.join(' ') }));
+    }
     const uris = this.state.flat.filter((f) => f.checked).map((f) => f.uri);
     if (!uris.length) {
       void vscode.window.showInformationMessage(ht('{name}：表达式集未匹配到可应用的文件。', { name: DISPLAY_NAME }));

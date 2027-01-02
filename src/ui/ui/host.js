@@ -86,7 +86,9 @@ export function onInit(p) {
   S.selection = normalizeSelection(p.selection);
   // 多级筛选条件只存在前端：面板重开时优先保留本地持久化的条件，
   // 仅当本地完全没有条件时才采用宿主下发的 raw（兼容旧表达式）。
-  if (!S.filter.rows.length && !S.filter.dirs.length && !S.filter.raw.trim()) {
+  // 0.2.30：filterReset = 本次 init 的条件来自刚导入的表达式集 → 本地条件让位，
+  // 否则下面的 sendFilter 会把旧条件发回宿主，覆盖刚导入的过滤条件。
+  if (p.filterReset || (!S.filter.rows.length && !S.filter.dirs.length && !S.filter.raw.trim())) {
     S.filter = normalizeFilter(p.filter);
   }
   S.view = S.filter.view;
@@ -114,8 +116,9 @@ export function onInit(p) {
   const tm = el('tpl-modal');
   if (tm && !tm.hidden) showTemplates();
   // 面板重开时若恢复了持久化的过滤条件，补发一次 setFilter 触发宿主自动扫描，
-  // 否则用户会看到「已恢复条件但树是空的」。
-  if (S.filter.raw.trim() || S.filter.rows.length || S.filter.dirs.length) sendFilter(true);
+  // 否则用户会看到「已恢复条件但树是空的」。filterReset（导入表达式集）时条件已是
+  // 宿主刚下发的权威值，回发只会触发一次多余扫描，跳过。
+  if (!p.filterReset && (S.filter.raw.trim() || S.filter.rows.length || S.filter.dirs.length)) sendFilter(true);
 }
 
 export function onTree(p) {

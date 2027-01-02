@@ -59,6 +59,7 @@ registerHooks({
 const stub = await import('./vscodeStub.ts');
 const { PanelController } = await import('../../src/controllers/controller.ts');
 type TreeNode = import('../../src/shared/protocol.ts').TreeNode;
+type HostState = import('../../src/controllers/types.ts').HostState;
 
 type AnyMsg = Record<string, unknown>;
 
@@ -3176,6 +3177,146 @@ test('0.2.26 端到端：侧栏输入 *.json / *.yaml 后树只留 json/yaml（�
   // 注脚版本（用户自检构建版本的入口）
   assert.equal(q('#side-ver')?.textContent?.trim(), 'v0.2.27', '注脚应显示构建版本供用户自检');
   dom.window.close();
+});
+
+/* ── 0.2.30 表达式集保存根目录 + 过滤条件（勾选状态不保存），导入自动恢复 ── */
+test('0.2.30 单元：normalizeExpressionSet 读取 scopeRoot；finalizeExportSet 以宿主为准并清空勾选', async () => {
+  const { normalizeExpressionSet } = await import('../../src/controllers/expressionSet.ts');
+  const { finalizeExportSet } = await import('../../src/controllers/state.ts');
+
+  const sel = { include: [], exclude: [], treeFilter: '', overrides: { add: [], remove: [] } };
+  const n1 = normalizeExpressionSet({ version: 3, selection: sel, instructions: [], scopeRoot: ' /tmp/ws/config ' });
+  assert.equal(n1.set.scopeRoot, '/tmp/ws/config', 'scopeRoot 应原样保留（去首尾空白）');
+  const n2 = normalizeExpressionSet({ version: 3, selection: sel, instructions: [], scopeRoot: '' });
+  assert.equal(n2.set.scopeRoot, undefined, '空串 → 视为未保存');
+  const n3 = normalizeExpressionSet({ version: 3, selection: sel, instructions: [], scopeRoot: 123 });
+  assert.equal(n3.set.scopeRoot, undefined, '非字符串 → 视为未保存');
+
+  const fakeState = { filter: { raw: 'app' }, scopeRoot: '/ws/config' } as never;
+  const out = finalizeExportSet(
+    {
+      version: 3, name: 'x',
+      selection: { include: [], exclude: [], treeFilter: 'stale-mirror', overrides: { add: ['u1'], remove: [] } },
+      instructions: [],
+    },
+    fakeState,
+  ) as { selection: { treeFilter: string; overrides: { add: string[]; remove: string[] } }; scopeRoot: string };
+  assert.equal(out.selection.treeFilter, 'app', '过滤条件应取宿主权威值（面板镜像可能滞后）');
+  assert.deepEqual(out.selection.overrides, { add: [], remove: [] }, '勾选状态不随集导出');
+  assert.equal(out.scopeRoot, '/ws/config', '根目录取宿主当前值');
+});
+
+test('0.2.30 端到端：导出带根目录/过滤条件（勾选不导出），导入自动切根/过滤/清勾选', async () => {
+  setupFixtures();
+  stub.resetStub({ roots: [wsRoot] });
+
+  const ctx = {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    extensionUri: stub.Uri.file(repoRoot), extensionPath: repoRoot,
+    asAbsolutePath: (p: string) => path.join(repoRoot, p),
+    globalState: { get: () => undefined, update: async () => {} },
+    workspaceState: { get: () => undefined, update: async () => {} },
+    storagePath: path.join(wsRoot, '.storage'), globalStoragePath: path.join(wsRoot, '.gstorage'),
+    logPath: path.join(wsRoot, '.log'), extensionMode: 1,
+  };
+  const controller = new PanelController(ctx as never);
+  await controller.commandOpenPanel();
+
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'panel.html'), 'utf8')
+    .replace(/\{\{[A-Z_]+\}\}/g, '');
+  const ui = await createUi(html, (m) => stub.uiToHost(m), false);
+  stub.stubState.uiDeliver = (m) => {
+    const w = ui.win as unknown as { MessageEvent: typeof MessageEvent; dispatchEvent: (e: Event) => void };
+    w.dispatchEvent(new w.MessageEvent('message', { data: m }));
+  };
+
+  // 面板打开前预置一个宿主过滤条件 → 首次 init 让面板本地持有它（模拟「面板镜像滞后」）
+  const { parseTreeFilter } = await import('../../src/core/index.ts');
+  (controller as unknown as { state: HostState }).state.filter = parseTreeFilter('oldcond', 'tree');
+  ui.boot();
+  await until(() => stub.stubState.hostMessages.some((m) => m.type === 'init'), '宿主下发 init');
+
+  const st = (): HostState => (controller as unknown as { state: HostState }).state;
+  const subRoot = path.join(wsRoot, 'config');
+  await (controller as unknown as { applyScopeRoot(dir: string): Promise<void> }).applyScopeRoot(subRoot);
+  await until(() => st().flat.length > 0, '以 config 为根扫描出文件');
+  controller.sidebarSetFilter('app');
+  await until(() => st().filter.raw === 'app', '过滤条件更新');
+
+  // 勾选一个文件（导出时应被忽略）。overrides 是权威勾选集（flat.checked 由重算异步刷新）
+  const item = st().flat.find((f) => f.path === 'app.json');
+  assert.ok(item, 'config 根下应有 app.json');
+  controller.sidebarSelect(item.uri, true);
+  await until(() => st().selection.overrides.add.size > 0, '前置：已勾选一个文件');
+
+  /* 导出：webview 本地镜像还是 oldcond，宿主权威值 app 必须胜出 */
+  fs.mkdirSync(path.join(wsRoot, '.batchedit'), { recursive: true });
+  const exportTarget = path.join(wsRoot, '.batchedit', 'exported.json');
+  const origSave = stub.window.showSaveDialog;
+  stub.window.showSaveDialog = async () => stub.Uri.file(exportTarget);
+  ui.click('[data-action="export"]');
+  await until(() => fs.existsSync(exportTarget), '导出文件落盘');
+  const exported = JSON.parse(fs.readFileSync(exportTarget, 'utf8')) as {
+    version: number; scopeRoot?: string; selection: { treeFilter: string; overrides: { add: string[]; remove: string[] } };
+  };
+  assert.equal(exported.version, 3, '导出为 v3');
+  assert.equal(exported.selection.treeFilter, 'app', '过滤条件应取宿主权威值，而非面板滞后的镜像');
+  assert.equal(exported.scopeRoot, subRoot, '根目录应随集导出');
+  assert.deepEqual(exported.selection.overrides, { add: [], remove: [] }, '勾选状态不应导出');
+  stub.window.showSaveDialog = origSave;
+
+  /* 导入：切根 + 过滤 + 指令恢复 + 勾选清空 + 面板不回发旧条件 */
+  const setPath = path.join(wsRoot, '.batchedit', 'import-me.json');
+  fs.writeFileSync(setPath, JSON.stringify({
+    version: 3, name: 't',
+    selection: { include: [], exclude: [], treeFilter: 'json', overrides: { add: [], remove: [] } },
+    instructions: [{
+      id: 'i1', enabled: true, engine: 'structured', fileScope: { mode: 'structured' },
+      kind: 'set', path: '$.a', value: '99', valueType: 'number', scope: 'all',
+    }],
+    scopeRoot: subRoot,
+  }, null, 2));
+  stub.stubState.openDialogResult = [setPath];
+  const h1 = stub.stubState.hostMessages.length;
+  const u1 = stub.stubState.uiMessages.length;
+  ui.click('[data-action="import"]');
+  await until(
+    () => stub.stubState.hostMessages.slice(h1).some(
+      (m) => m.type === 'init' && (m.payload as { filterReset?: boolean }).filterReset === true,
+    ),
+    '导入后 init 应带 filterReset',
+  );
+  assert.equal(controller.getScopeRoot(), subRoot, '根目录应恢复为集内保存的目录');
+  assert.equal(controller.getSidebarFilterText(), 'json', '过滤条件应恢复为集内保存的条件');
+  assert.ok(st().instructions.some((i) => i.path === '$.a' && i.value === '99'), '指令应导入生效');
+  assert.ok(st().flat.length > 0 && st().flat.every((f) => !f.checked), '勾选状态应清空（文件不选中，等待用户全选）');
+  assert.ok(
+    !stub.stubState.uiMessages.slice(u1).some((m) => m.type === 'setFilter'),
+    'filterReset 后面板不应把本地旧条件 setFilter 发回（否则覆盖刚导入的条件）',
+  );
+
+  /* 根目录不存在：保留当前根并提示 */
+  const badPath = path.join(wsRoot, '.batchedit', 'bad-root.json');
+  fs.writeFileSync(badPath, JSON.stringify({
+    version: 3, name: 't2',
+    selection: { include: [], exclude: [], treeFilter: 'json', overrides: { add: [], remove: [] } },
+    instructions: [],
+    scopeRoot: '/nonexistent/dir-xyz-123',
+  }, null, 2));
+  stub.stubState.openDialogResult = [badPath];
+  const h2 = stub.stubState.hostMessages.length;
+  ui.click('[data-action="import"]');
+  await until(
+    () => stub.stubState.hostMessages.slice(h2).some(
+      (m) => m.type === 'init' && (m.payload as { filterReset?: boolean }).filterReset === true,
+    ),
+    '坏根目录导入也应完成重扫',
+  );
+  assert.equal(controller.getScopeRoot(), subRoot, '坏根目录应保留当前根目录');
+  assert.ok(
+    stub.stubState.infoMessages.some((x) => x.includes('表达式集的根目录不存在')),
+    '应提示根目录不存在',
+  );
 });
 
 /* ── 0.2.16 视觉对齐 VS Code 原生工作台：颜色 / 图标 / CSP 硬约束回归 ── */

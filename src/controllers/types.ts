@@ -105,4 +105,10 @@ export interface ExpressionSetV3 {
     overrides: { add: string[]; remove: string[] };
   };
   instructions: Instruction[];
+  /**
+   * 0.2.30：导出时的扫描根目录（绝对路径，可选）。
+   * 导入时目录存在则自动切换扫描根；不存在则保留当前根目录并提示。
+   * 文件勾选状态（overrides）刻意不保存——导入后按过滤条件重新全选。
+   */
+  scopeRoot?: string;
 }

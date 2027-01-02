@@ -128,11 +128,14 @@ export function buildExpressionSet() {
   return {
     version: 3,
     name: 'Batch Replace 会话',
+    // 0.2.30：根目录与过滤条件随集保存（宿主在导出时以权威值覆写）；文件勾选状态
+    // （overrides）不保存——导入后文件按过滤条件呈现，用户点「全选过滤项」即可复现会话。
+    scopeRoot: S.scopeRoot || '',
     selection: {
       include: S.selection.baseInclude.slice(),
       exclude: S.selection.baseExclude.slice(),
       treeFilter: S.filter.raw,
-      overrides: { add: S.selection.overrides.add.slice(), remove: S.selection.overrides.remove.slice() },
+      overrides: { add: [], remove: [] },
     },
     instructions: S.instructions.map(function (i) { return JSON.parse(JSON.stringify(i)); }),
   };

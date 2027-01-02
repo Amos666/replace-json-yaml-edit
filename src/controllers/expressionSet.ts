@@ -138,6 +138,8 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
   if (sel.exclude !== undefined && !Array.isArray(sel.exclude)) {
     warnings.push(ht('selection.exclude 应为字符串数组。'));
   }
+  // 0.2.30：扫描根目录（可选）。非字符串或为空 → 视为未保存，导入时保留当前根目录。
+  const scopeRoot = asString(o.scopeRoot).trim();
 
   const set: ExpressionSetV3 = {
     version: EXPRESSION_SET_VERSION,
@@ -152,6 +154,7 @@ export function normalizeExpressionSet(raw: unknown): NormalizedSet {
       },
     },
     instructions,
+    ...(scopeRoot ? { scopeRoot } : {}),
   };
   return { set, upgraded, warnings };
 }

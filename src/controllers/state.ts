@@ -138,7 +138,7 @@ export function normalizeTemplates(raw: unknown): TemplateInfo[] {
   return out;
 }
 
-export function toInitPayload(state: HostState, templates?: TemplateInfo[]): InitPayload {
+export function toInitPayload(state: HostState, templates?: TemplateInfo[], opts?: { filterReset?: boolean }): InitPayload {
   return {
     title: DISPLAY_NAME,
     expressionSetVersion: EXPRESSION_SET_VERSION,
@@ -155,6 +155,7 @@ export function toInitPayload(state: HostState, templates?: TemplateInfo[]): Ini
     phase: state.phase,
     scopeRoot: state.scopeRoot,
     templates,
+    ...(opts?.filterReset ? { filterReset: true } : {}),
   };
 }
 
@@ -178,4 +179,21 @@ export function applyExpressionSet(state: HostState, set: ExpressionSetV3): void
   state.selection = sel;
   state.filter = parseTreeFilter(set.selection.treeFilter, view);
   state.selection.treeFilter = state.filter;
+}
+
+/**
+ * 0.2.30：导出前合并宿主权威状态。
+ * 根目录与过滤条件以宿主为准（面板的本地镜像可能滞后于侧栏输入）；
+ * 文件勾选状态（overrides）刻意清空——不随集保存，导入后按过滤条件重新全选。
+ * 纯函数便于单测；返回新对象，不改入参。
+ */
+export function finalizeExportSet(data: unknown, state: HostState): unknown {
+  if (!data || typeof data !== 'object') return data;
+  const o = { ...(data as Record<string, unknown>) };
+  const sel = { ...((o.selection && typeof o.selection === 'object' ? o.selection : {}) as Record<string, unknown>) };
+  sel.treeFilter = state.filter.raw || '';
+  sel.overrides = { add: [], remove: [] };
+  o.selection = sel;
+  o.scopeRoot = state.scopeRoot ?? '';
+  return o;
 }

@@ -453,9 +453,10 @@ export const workspace = {
       const buf = fs.readFileSync(p);
       return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
     },
-    async stat(uri: UriImpl): Promise<{ size: number; type: string; mtime: number }> {
+    async stat(uri: UriImpl): Promise<{ size: number; type: number; mtime: number }> {
       const st = fs.statSync(uri.fsPath);
-      return { size: st.size, type: st.isDirectory() ? 'Directory' : 'File', mtime: st.mtimeMs };
+      // 对齐真实 vscode.FileType：File=1 / Directory=2 / SymbolicLink=64（位标志）
+      return { size: st.size, type: st.isDirectory() ? 2 : 1, mtime: st.mtimeMs };
     },
     async writeFile(uri: UriImpl, content: Uint8Array): Promise<void> {
       fs.writeFileSync(uri.fsPath, content);
@@ -542,8 +543,11 @@ export const env = {
   appName: 'Visual Studio Code',
 };
 
+/** 0.2.30：对齐真实 vscode.FileType（workspace.fs.stat().type 为数字位标志）。 */
+export const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 } as const;
+
 export default {
   Uri, Position, Range, TextEdit, WorkspaceEdit, RelativePattern,
   CancellationTokenSource, Disposable, ViewColumn, ConfigurationTarget,
-  workspace, window, commands, env,
+  FileType, workspace, window, commands, env,
 };

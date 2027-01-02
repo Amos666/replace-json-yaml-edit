@@ -256,7 +256,7 @@ export function showSettings() {
       '</div>' +
       '<div class="set-group"><h3>' + ic('symbol-function') + t('表达式') + '</h3>' +
       row(t('结构化语法'), t('路径 <code>$.a.b[0].c</code> / JS 正则文本引擎；yq 脚本为 yq v4 子集（实验性）。'), t('（内置）')) +
-      row(t('表达式集目录'), t('导入/导出的表达式集默认存放在工作区 <code>.batchedit/</code>。'), t('（内置）')) +
+      row(t('表达式集目录'), t('导入/导出的表达式集默认存放在工作区 <code>.batchedit/</code>；根目录与过滤条件随集保存（文件勾选状态除外）。'), t('（内置）')) +
       '</div>' +
       '<div class="set-group"><h3>' + ic('history') + t('历史与回退') + '</h3>' +
       row(t('一键回退'), t('每次应用保存原文快照；「一键回退」把上次应用的全部文件整体还原（Ctrl+Alt+Z）。'), t('（内置）')) +

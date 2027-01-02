@@ -166,6 +166,11 @@ export interface InitPayload {
   scopeRoot?: string | null;
   /** 0.2.24 指令模板：用户保存的模板清单（内置默认示例不在此列，webview 自带）。 */
   templates?: TemplateInfo[];
+  /**
+   * 0.2.30：本次 init 的过滤条件来自刚导入的表达式集，面板本地持久化的条件应让位
+   * （否则面板会把旧条件 setFilter 发回来，覆盖刚导入的条件）。
+   */
+  filterReset?: boolean;
 }
 
 export interface TreePayload {
